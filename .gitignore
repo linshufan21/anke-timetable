@@ -1,0 +1,7 @@
+﻿*.jar
+*.class
+probe/
+android-sdk/
+.gradle/
+build/
+local.properties
