@@ -1,0 +1,17 @@
+# ChronoTable 本机配置样例 —— 复制成 local.properties 后按需修改。
+#
+# 该文件 **不入库**（见 .gitignore）。CI / 其他机器用同名环境变量替代：
+#   ANDROID_HOME                        Android SDK 路径
+#   CHRONOTABLE_STORE_FILE              签名库相对路径，默认 tools/keystore/chronotable.jks
+#   CHRONOTABLE_STORE_PASSWORD          签名库口令
+#   CHRONOTABLE_KEY_ALIAS               密钥别名
+#   CHRONOTABLE_KEY_PASSWORD            密钥口令
+#
+# sdk.dir 指向真正的 Android SDK（不是工程根目录）
+sdk.dir=D\:\\Android\\Sdk
+
+# —— 正式签名（缺任意一项时 release 构建会明确报错，不会静默用弱口令）——
+chronotable.storeFile=tools/keystore/chronotable.jks
+chronotable.storePassword=
+chronotable.keyAlias=chronotable
+chronotable.keyPassword=

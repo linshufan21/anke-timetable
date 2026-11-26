@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+      只用 ARM：x86 / x86_64 只对模拟器有意义，真机分发不需要（也少一份 native 攻击面）
+    -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:name=".ChronoTableApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ChronoTable"
+        android:usesCleartextTraffic="false">
+
+        <!--
+          configChanges 只保留 keyboardHidden：
+          以前还声明了 orientation|screenSize|screenLayout|uiMode ——
+            · uiMode 让深色模式切换时 Activity 不重建，颜色永远停在旧值；
+            · screenLayout + screenSize 让分屏 / 折叠屏展开时不做重新布局。
+          Compose 自身能处理旋转（rememberSaveable 保留状态），交给系统重建更正确。
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.ChronoTable">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>

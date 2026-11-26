@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!--
+      只保留"确实需要、且能说清理由"的忽略项。
+      `abortOnError` 已在 build.gradle.kts 里设为 true：lint 报错就不能出包。
+
+      已删除的两条（评审 M-11 / B-01）：
+        <issue id="TrustAllX509TrustManager" severity="ignore" />
+        <issue id="CustomX509TrustManager" severity="ignore" />
+      它们原本是给一个 `HttpClient.RelaxedSsl` 放行的，那个类早就不存在了；
+      而 WebView 的证书错误现在由 SchoolWebSecurity 白名单处理，
+      不需要、也不允许再对"信任所有证书"开绿灯。
+    -->
+
+    <!-- 目标 SDK 有意保持 36：37 的行为变更尚未在目标机型验证，避免影响使用 -->
+    <issue id="OldTargetApi" severity="ignore" />
+
+    <!-- 依赖版本由 compose-bom / AGP 统一管理，不做单独升级提示 -->
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+</lint>

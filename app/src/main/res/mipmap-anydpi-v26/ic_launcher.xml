@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  自适应图标：
+  - 背景用完整图标（已含蓝色圆角矩形），铺满 108dp 画布
+  - 前景留空，避免图形被二次缩小
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_full" />
+    <foreground>
+        <inset
+            android:drawable="@android:color/transparent"
+            android:inset="0%" />
+    </foreground>
+</adaptive-icon>

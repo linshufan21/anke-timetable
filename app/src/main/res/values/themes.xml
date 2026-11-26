@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      DayNight：让系统深色模式真的能把窗口底色、状态栏图标切过去。
+
+      之前的 `android:Theme.Material.NoActionBar` 是浅色固定主题，配合 Manifest 里的
+      `configChanges="uiMode"`，结果是"切深色时 Activity 不重建、颜色也不变"，
+      白底 + 浅色状态栏图标 = 状态栏不可读。
+    -->
+    <style name="Theme.ChronoTable" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

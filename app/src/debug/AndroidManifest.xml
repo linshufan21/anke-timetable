@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      DebugReceiver 只在 debug 包里存在，但它原来 `exported=true` 且没有任何权限限制：
+      同机任何一个 App 都能发一条广播把课表覆盖成示例数据（M-09）。
+
+      改成 signature 级权限后，只有同签名的应用才能发送 —— adb 仍然可以
+      （shell 属于系统），普通应用不行。
+    -->
+    <permission
+        android:name="dev.chronotable.permission.DEBUG"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="dev.chronotable.permission.DEBUG" />
+
+    <application>
+        <receiver
+            android:name="dev.chronotable.DebugReceiver"
+            android:exported="true"
+            android:permission="dev.chronotable.permission.DEBUG">
+            <intent-filter>
+                <action android:name="dev.chronotable.DEBUG_DEMO" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

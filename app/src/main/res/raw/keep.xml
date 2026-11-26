@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  资源保活清单。
+
+  为什么必须有这个文件：
+  `isShrinkResources = true` 会把"只被 XML drawable 间接引用"的资源判为无用。
+  自适应图标 `mipmap-anydpi-v26/ic_launcher.xml` 里的
+  `<background android:drawable="@mipmap/ic_launcher_full"/>` 正是这种情况 ——
+  被裁剪后 release 包的资源表只剩一个 mipmap 入口，桌面图标直接空白。
+
+  同理，`AndroidManifest` 的 roundIcon 在部分机型上依赖 `ic_launcher_round`，
+  一旦被裁剪，桌面会退回默认机器人图标。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_launcher,@mipmap/ic_launcher_full,@mipmap/ic_launcher_round" />
