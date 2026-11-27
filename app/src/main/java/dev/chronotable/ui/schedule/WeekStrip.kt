@@ -161,7 +161,8 @@ fun ExpandedHeader(
         ) {
             Text(
                 "课表",
-                style = AppType.Title,
+                // 与考试页「考试」、设置页「设置」统一用页面大标题（28sp）
+                style = AppType.Large,
                 modifier = Modifier.weight(1f),
             )
             // 「回到本周」常驻：它做的是"取消手动选周、恢复跟随时间线"，

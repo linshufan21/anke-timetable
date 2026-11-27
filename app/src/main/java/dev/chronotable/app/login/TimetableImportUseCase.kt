@@ -79,6 +79,12 @@ class TimetableImportUseCase(
                 // 下周打开应用还会停在导入那一周。这里回到"跟随今天"。
                 store.unpinWeek()
                 store.setTab(Tab.Schedule)
+                // 关键修复：导入成功后必须关闭登录层。
+                // AppRoot 以 login.open 决定是否渲染登录向导；此前只把 phase 改成 Done，
+                // 却从未把 open 置 false，于是 LoginFlow 的 Done 兜底页
+                // （"完成 / 正在打开课表…"）永久停留，用户只能杀进程重启才看得到课表。
+                // 设计与注释都声称"由本用例直接关闭登录层"，实现里却漏了这一步。
+                store.closeLogin()
                 val distinct = r.timetable.courses.map { it.name }.distinct().size
                 notify(
                     buildString {

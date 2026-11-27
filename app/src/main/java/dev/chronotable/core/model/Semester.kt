@@ -101,15 +101,21 @@ class TimetableIndex(courses: List<Course>) {
  *
  * 数据来源：安徽科技工程大学教务处《2026-2027 学年度校历》官方附件中的作息时间表。
  * 注意学校有**两套**作息，取决于校区：
- *  - 凤阳 / 龙湖校区：第 1 节 08:00
+ *  - 龙湖/凤阳校区：第 1 节 08:00
  *  - 滁州校区：第 1 节 08:20
  */
-enum class Campus(val label: String, val firstStartMinute: Int) {
-    /** 凤阳校区 / 龙湖校区（默认） */
-    FENGYANG("凤阳 / 龙湖校区", 8 * 60),
+enum class Campus(
+    /** 完整名称，用于设置页副标题与切换提示 */
+    val label: String,
+    val firstStartMinute: Int,
+    /** 分段按钮上的短名称（完整名称太长放不下） */
+    val shortLabel: String,
+) {
+    /** 龙湖校区 / 凤阳校区（默认）。枚举名与存储值保持 FENGYANG，兼容旧设置 */
+    FENGYANG("龙湖/凤阳校区", 8 * 60, "龙湖/凤阳"),
 
     /** 滁州校区：整体后移 20 分钟 */
-    CHUZHOU("滁州校区", 8 * 60 + 20),
+    CHUZHOU("滁州校区", 8 * 60 + 20, "滁州"),
     ;
 
     companion object {
@@ -183,7 +189,7 @@ data class BellSlot(val start: Int, val end: Int) {
             return table.map { (s, e) -> BellSlot(s, e) }
         }
 
-        /** 兼容旧代码：凤阳校区默认表 */
+        /** 兼容旧代码：龙湖/凤阳校区默认表 */
         val DEFAULT_12: List<BellSlot> get() = forCampus(Campus.FENGYANG)
     }
 }

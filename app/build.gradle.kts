@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -31,6 +32,41 @@ val releaseStorePassword = secret("CHRONOTABLE_STORE_PASSWORD", "chronotable.sto
 val releaseKeyAlias = secret("CHRONOTABLE_KEY_ALIAS", "chronotable.keyAlias")
 val releaseKeyPassword = secret("CHRONOTABLE_KEY_PASSWORD", "chronotable.keyPassword")
 
+/**
+ * 客户端访问常量在**构建期做可逆编码**后注入。
+ *
+ * 这不是加密 —— 客户端必须能还原端点，任何逆向者最终也能拿到。
+ * 目的只是让 `strings` / jadx 不能一把扫出明文 URL 与访问凭证。
+ * 真正的信任根是下面注入的 RSA 公钥：清单由离线私钥签名，
+ * 即使端点与凭证全部泄露，攻击者也推不出能通过验签的更新。
+ *
+ * 私钥（update-rsa.key）只留在本机 `~/.chronotable/`，永不进入工程或 APK。
+ */
+fun obfuscate(s: String): String {
+    val src = s.toByteArray(Charsets.UTF_8)
+    val xored = ByteArray(src.size) { i -> (src[i].toInt() xor 0x5A).toByte() }
+    return Base64.getEncoder().encodeToString(xored)
+}
+
+val keysDir = file(System.getProperty("user.home") + "/.chronotable")
+val accessSecret = (
+    System.getenv("CHRONOTABLE_ACCESS_SECRET")?.takeIf { it.isNotBlank() }
+        ?: keysDir.resolve("access.secret").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+    )
+val updatePublicKey = (
+    System.getenv("CHRONOTABLE_UPDATE_PUBLIC_KEY")?.takeIf { it.isNotBlank() }
+        ?: keysDir.resolve("update-rsa.pub").takeIf { it.exists() }?.readText()
+            ?.lineSequence()?.filter { !it.startsWith("-----") && it.isNotBlank() }
+            ?.joinToString("")?.trim().orEmpty()
+    )
+val endpointUrl = (
+    System.getenv("CHRONOTABLE_UPDATE_URL")?.takeIf { it.isNotBlank() }
+        ?: rootProject.file("tools/update-source.txt").takeIf { it.exists() }
+            ?.readText()?.trim().orEmpty()
+    )
+/** 官方签名证书 SHA-256（公开值；价值不在保密，而在「别人签不出同样指纹」） */
+val officialSignerSha256 = "5912daec7822afd950b3df4437deebc28da9f60bffa53f30d8d206cca7f3e594"
+
 android {
     namespace = "dev.chronotable"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -41,8 +77,13 @@ android {
         // 目标 SDK 36：Android 17 (API 37) 的新行为尚未真机验证，暂时保持 36
         @Suppress("ExpiredTargetSdkVersion", "OldTargetApi")
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 22
+        versionName = "1.4.4"
+        buildConfigField("String", "CT_ENDPOINT_ENC", "\"${obfuscate(endpointUrl)}\"")
+        buildConfigField("String", "CT_SIGNATURE_ENC", "\"${obfuscate(endpointUrl + ".sig")}\"")
+        buildConfigField("String", "CT_ACCESS_ENC", "\"${obfuscate(accessSecret)}\"")
+        buildConfigField("String", "CT_UPDATE_PUBKEY", "\"$updatePublicKey\"")
+        buildConfigField("String", "CT_SIGNER_SHA256", "\"$officialSignerSha256\"")
     }
 
     signingConfigs {
@@ -56,6 +97,10 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                // 攻击报告 P1-3：显式签上 v3（AGP 默认只给这个工程签了 v2）。
+                // v3 的 lineage 是日后做签名密钥轮换的前提；v2 保留以兼容旧系统。
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

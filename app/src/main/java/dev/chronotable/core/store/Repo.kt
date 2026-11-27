@@ -19,6 +19,8 @@ import java.io.File
  * | `timetable.json` | 课表 |
  * | `session.enc`    | 登录 Cookie（AES-GCM 加密） |
  * | `settings.json`  | 偏好设置 |
+ * | `credentials.enc`| 账号密码（AES-GCM 加密，独立密钥；用户可撤销） |
+ * | `exams.json`     | 考试安排（科目/时间/地点/座位） |
  *
  * ## 并发契约（旧实现在这里出过 bug）
  *
@@ -48,6 +50,8 @@ class Repo(
     private val timetableFile get() = File(dir, F_TIMETABLE)
     private val sessionFile get() = File(dir, F_SESSION)
     private val settingsFile get() = File(dir, F_SETTINGS)
+    private val credentialsFile get() = File(dir, F_CREDENTIALS)
+    private val examsFile get() = File(dir, F_EXAMS)
 
     // ---------- 读 ----------
 
@@ -59,6 +63,8 @@ class Repo(
             timetable = t,
             settings = readSettings(),
             cookies = readCookies(),
+            credentials = readCredentials(),
+            exams = readExams(),
         )
     }
 
@@ -66,6 +72,8 @@ class Repo(
         val timetable: Timetable?,
         val settings: Settings,
         val cookies: Map<String, Map<String, String>>,
+        val credentials: SavedCredentials?,
+        val exams: List<dev.chronotable.core.model.Exam>,
     )
 
     fun readTimetable(): Timetable? = runCatching {
@@ -97,6 +105,27 @@ class Repo(
         }
         out
     }.getOrDefault(emptyMap())
+
+    /**
+     * 读取加密凭据。解密失败 / 密钥变更 / 文件损坏一律返回 null，
+     * 静默回退到手输，不打扰用户（凭据是可选增强，不是主路径）。
+     *
+     * 1.4.1：解密成功后顺手做一次密钥迁移（把 1.4.0 的「必须解锁设备」密钥
+     * 换成普通密钥），用同一份明文重加密写回，升级后不需要重新登录。
+     */
+    fun readCredentials(): SavedCredentials? = runCatching {
+        val file = credentialsFile.takeIf { it.exists() } ?: return null
+        val plain = crypto.decryptCredentials(file.readBytes()) ?: return null
+        crypto.rotateCredentialsKey(plain)?.let { rotated ->
+            runCatching { credentialsFile.writeBytes(rotated) }
+        }
+        CredentialsCodec.decode(plain)
+    }.getOrNull()
+
+    fun readExams(): List<dev.chronotable.core.model.Exam> = runCatching {
+        val file = examsFile.takeIf { it.exists() } ?: return emptyList()
+        ExamCodec.decode(file.readText(Charsets.UTF_8)) ?: emptyList()
+    }.getOrDefault(emptyList())
 
     // ---------- 写（异步、串行、可等待） ----------
 
@@ -151,9 +180,34 @@ class Repo(
         withContext(AppDispatchers.io) { locks.withLock(F_SESSION) { runCatching { sessionFile.delete() } } }
     }
 
+    /** 加密保存凭据（独立 alias）。调用方需先确认用户开启了「记住」。 */
+    fun saveCredentials(c: SavedCredentials): kotlinx.coroutines.Job = scope.launch {
+        withContext(AppDispatchers.io) {
+            locks.withLock(F_CREDENTIALS) {
+                runCatching {
+                    crypto.encryptCredentials(CredentialsCodec.encode(c))?.let {
+                        credentialsFile.writeBytes(it)
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearCredentials(): kotlinx.coroutines.Job = scope.launch {
+        withContext(AppDispatchers.io) { locks.withLock(F_CREDENTIALS) { runCatching { credentialsFile.delete() } } }
+    }
+
+    fun saveExams(exams: List<dev.chronotable.core.model.Exam>): kotlinx.coroutines.Job = scope.launch {
+        withContext(AppDispatchers.io) {
+            locks.withLock(F_EXAMS) {
+                runCatching { examsFile.writeText(ExamCodec.encode(exams), Charsets.UTF_8) }
+            }
+        }
+    }
+
     /** 清空应用私有目录下的所有持久化文件（含调试期可能留下的原始脚本） */
     suspend fun clearAll(): Unit = withContext(AppDispatchers.io) {
-        for (name in listOf(F_TIMETABLE, F_SESSION, F_SETTINGS)) {
+        for (name in listOf(F_TIMETABLE, F_SESSION, F_SETTINGS, F_CREDENTIALS, F_EXAMS)) {
             locks.withLock(name) { runCatching { File(dir, name).delete() } }
         }
         runCatching { dir.listFiles()?.forEach { it.delete() } }
@@ -164,6 +218,8 @@ class Repo(
         const val F_TIMETABLE = "timetable.json"
         const val F_SESSION = "session.enc"
         const val F_SETTINGS = "settings.json"
+        const val F_CREDENTIALS = "credentials.enc"
+        const val F_EXAMS = "exams.json"
     }
 }
 
@@ -171,6 +227,16 @@ class Repo(
 interface Crypto {
     fun encrypt(plain: ByteArray): ByteArray?
     fun decrypt(cipher: ByteArray): ByteArray?
+    /** 凭据用独立 alias，与会话 Cookie 隔离；默认回退到通用方法 */
+    fun encryptCredentials(plain: ByteArray): ByteArray? = encrypt(plain)
+    fun decryptCredentials(cipher: ByteArray): ByteArray? = decrypt(cipher)
+
+    /**
+     * 凭据密钥轮换钩子（1.4.1 回退用）。
+     * 实现方在发现旧密钥带「锁屏不可用」限制时，用 [plain] 重新加密并返回新密文；
+     * 由 [Repo.readCredentials] 写回文件。默认 null = 不需要迁移，测试里的假实现零改动。
+     */
+    fun rotateCredentialsKey(plain: ByteArray): ByteArray? = null
 }
 
 object NoCrypto : Crypto {

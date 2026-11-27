@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -157,13 +158,22 @@ fun Modifier.tapGestureAt(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val slopPx = with(density) { touchSlopDp.dp.toPx() }
     val flingPx = with(density) { flingDpPerSec.dp.toPx() } / 1000f
-    pointerInput(onTap, slopPx, flingPx) {
+
+    // 回调 lambda 每次重组都是新实例。**不能**把它当 pointerInput 的 key：
+    // 按下时 onPressChange(true) 会触发重组 → key 变化 → pointerInput 协程取消并重启，
+    // 正在进行的手势被丢弃，第一下点击就没了；第二次点击因为按下态没再变，
+    // 手势才完整执行 —— 这正是「课程块要点两次才弹出详情」的根因。
+    // 改成固定 key + rememberUpdatedState 读最新回调，既保留滑动不误触的判定，
+    // 又让每次单击都生效。
+    val currentOnTap = rememberUpdatedState(onTap)
+    val currentOnPress = rememberUpdatedState(onPressChange)
+    pointerInput(slopPx, flingPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val downPos = down.position
             var moved = false
             var cancelled = false
-            onPressChange?.invoke(true)
+            currentOnPress.value?.invoke(true)
             while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -182,8 +192,8 @@ fun Modifier.tapGestureAt(
                     break
                 }
             }
-            onPressChange?.invoke(false)
-            if (!moved && !cancelled) onTap(downPos.x, downPos.y)
+            currentOnPress.value?.invoke(false)
+            if (!moved && !cancelled) currentOnTap.value(downPos.x, downPos.y)
         }
     }
 }

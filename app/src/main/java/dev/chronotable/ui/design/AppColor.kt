@@ -53,6 +53,8 @@ data class ChronoColors(
     val dangerSoft: Color,
     val success: Color,
     val warning: Color,
+    /** 考试来源标记：手工/粘贴导入的淡黄发光点（蓝点用 primary） */
+    val examManualDot: Color,
     // —— 骨架屏 ——
     val skeleton: Color,
     /** 课程块："今天这一列"的淡色罩 */
@@ -82,6 +84,7 @@ val LightColors: ChronoColors = ChronoColors(
     dangerSoft = Color(0xFFFFECEC),
     success = Color(0xFF34C759),
     warning = Color(0xFFF5A524),
+    examManualDot = Color(0xFFF2C94C), // 淡黄：白底上柔和但不刺眼
     skeleton = Color(0xFFEDEDF1),
     todayColumn = Color(0x0D007AFF),
     toastBg = Color(0xF20A0A0B),
@@ -110,6 +113,7 @@ val DarkColors: ChronoColors = ChronoColors(
     dangerSoft = Color(0xFF3A1A1C),
     success = Color(0xFF30D158),
     warning = Color(0xFFF5A524),
+    examManualDot = Color(0xFFE8C03A), // 深色下略提亮，保证可见
     skeleton = Color(0xFF1F1F22),
     todayColumn = Color(0x1A0A84FF),
     toastBg = Color(0xF22C2C2E),
@@ -160,6 +164,9 @@ object AppColor {
     val DangerSoft: Color @Composable @ReadOnlyComposable get() = LocalChronoColors.current.dangerSoft
     val Success: Color @Composable @ReadOnlyComposable get() = LocalChronoColors.current.success
     val Warning: Color @Composable @ReadOnlyComposable get() = LocalChronoColors.current.warning
+
+    /** 考试来源：淡黄发光点（手工/粘贴导入）；教务来源用 [Primary] 蓝点 */
+    val ExamManualDot: Color @Composable @ReadOnlyComposable get() = LocalChronoColors.current.examManualDot
 
     /** 骨架屏 / 图片占位 */
     val Skeleton: Color @Composable @ReadOnlyComposable get() = LocalChronoColors.current.skeleton

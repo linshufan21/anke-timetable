@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只允许把 getExternalFilesDir(null)/updates/ 下的 APK 暴露给系统安装器 -->
+<paths>
+    <external-files-path name="updates" path="updates/" />
+    <files-path name="updates_internal" path="updates/" />
+</paths>

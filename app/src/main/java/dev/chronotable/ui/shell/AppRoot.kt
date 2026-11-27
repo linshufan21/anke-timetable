@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import dev.chronotable.app.AppViewModel
 import dev.chronotable.app.state.LoginPhase
 import dev.chronotable.app.state.Tab
 import dev.chronotable.app.state.UiState
+import dev.chronotable.core.model.Course
 import dev.chronotable.ui.design.AppColor
 import dev.chronotable.ui.design.AppType
 import dev.chronotable.ui.design.Card
@@ -86,9 +88,23 @@ fun AppRoot(vm: AppViewModel, state: UiState) {
                                     timetable = timetable,
                                     onWeek = vm::setWeek,
                                     onToday = vm::jumpToToday,
-                                    onRefresh = vm::openLogin,
+                                    onRefresh = vm::refresh,
                                     onCourse = vm::select,
                                     refreshing = state.login.open,
+                                )
+                                Tab.Exam -> dev.chronotable.ui.screens.ExamScreen(
+                                    view = dev.chronotable.core.domain.ExamDomain.derive(
+                                        exams = state.exams,
+                                        now = java.time.LocalDateTime.of(state.clock.today, state.clock.now),
+                                    ),
+                                    examImport = state.examImport,
+                                    onAdd = vm::addExam,
+                                    onAddMany = vm::addExams,
+                                    onRemove = vm::removeExam,
+                                    onEamsImport = vm::importExamsFromEams,
+                                    onRefreshExams = vm::refreshExams,
+                                    onConfirmEamsImport = vm::confirmEamsImport,
+                                    onDismissEamsImport = vm::dismissEamsImport,
                                 )
                                 Tab.Settings -> SettingsScreen(
                                     state = state,
@@ -98,6 +114,8 @@ fun AppRoot(vm: AppViewModel, state: UiState) {
                                     onToggleWeekend = vm::setShowWeekend,
                                     onCampus = vm::setCampus,
                                     onFollowToday = vm::setFollowToday,
+                                    rememberCredentials = state.settings.rememberCredentials,
+                                    onToggleRememberCredentials = vm::setRememberCredentials,
                                     onClear = vm::clearAll,
                                 )
                             }
@@ -106,28 +124,36 @@ fun AppRoot(vm: AppViewModel, state: UiState) {
 
                     BottomBar(
                         tab = state.tab,
-                        onTab = vm::setTab,
+                        // 并发：切页立即生效，同时让课程卡片当场开始离场，两件事互不等待。
+                        // 不清 selected 的话卡片会跨页面悬浮在考试/设置页之上。
+                        onTab = { tab -> vm.select(null); vm.setTab(tab) },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
                     )
                 }
             }
         }
 
-        // —— 课程详情（用 key 保证换一门课就是一段新的进出场动画）
+        // —— 课程详情：状态即时 + 动画追赶（与底部导航同一套并发模型）
+        // visible 由 selected 是否为空决定；关闭时状态当场清空、输入通道当场恢复，
+        // 卡片再用 lastSelected 里的数据快照独立播完 180ms 离场动画。
         val selected = state.selected
-        if (selected != null && state.timetable != null) {
-            key(selected.id) {
+        val lastSelected = remember { mutableStateOf<Course?>(null) }
+        SideEffect { if (selected != null) lastSelected.value = selected }
+        val sheetCourse = selected ?: lastSelected.value
+        if (sheetCourse != null && state.timetable != null) {
+            key(sheetCourse.id) {
                 CourseSheet(
                     card = dev.chronotable.core.domain.CourseCard(
-                        key = selected.id.toString(),
-                        weekday = selected.weekday,
-                        startSlot = selected.startSlot,
-                        endSlot = selected.endSlot,
-                        entries = listOf(selected),
+                        key = sheetCourse.id.toString(),
+                        weekday = sheetCourse.weekday,
+                        startSlot = sheetCourse.startSlot,
+                        endSlot = sheetCourse.endSlot,
+                        entries = listOf(sheetCourse),
                     ),
                     timetable = state.timetable,
-                    date = state.scheduleView.dateOf(selected.weekday),
+                    date = state.scheduleView.dateOf(sheetCourse.weekday),
                     week = state.scheduleView.week,
+                    visible = selected != null,
                     onDismiss = { vm.select(null) },
                 )
             }
@@ -169,11 +195,13 @@ private fun LoginFlow(vm: AppViewModel, state: UiState) {
             studentId = login.studentId,
             password = login.password,
             showPassword = login.showPassword,
+            rememberCredentials = login.rememberCredentials,
             message = login.message,
             canSubmit = login.canSubmit,
             onStudentId = vm::loginId,
             onPassword = vm::loginPassword,
             onToggleShow = vm::toggleShowPassword,
+            onToggleRemember = { vm.setRememberCredentials(!login.rememberCredentials) },
             onSubmit = vm::submitCredentials,
             onBack = vm::closeLogin,
         )

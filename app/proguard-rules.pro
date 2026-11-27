@@ -10,3 +10,12 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# 攻击报告 P1-3：R8 强化。默认两字母类名太容易人工定位安全逻辑，
+# 换成随机长标识符字典，让「哪段是验签 / 证书校验」需要逐类阅读。
+# 不使用 -repackageclasses ''：它会把全部类压进默认包，Compose 与资源引用
+# 的兼容性需要真机验证，当前无法验证，故保留包结构不动。
+-allowaccessmodification
+-obfuscationdictionary ../tools/proguard-dictionary.txt
+-classobfuscationdictionary ../tools/proguard-dictionary.txt
+-packageobfuscationdictionary ../tools/proguard-dictionary.txt

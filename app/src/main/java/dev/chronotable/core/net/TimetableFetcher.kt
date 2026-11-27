@@ -18,6 +18,50 @@ object AhstuEndpoints {
     const val SFZT = "https://sfzt.ahstu.edu.cn"
     const val CAS_LOGIN = "$SFZT/sso/login"
 
+    /**
+     * 学生考试安排页（用户提供、并经一次真人式 GET 确认存在的入口）。
+     *
+     * - 会话有效：返回 HTML 表格；
+     * - 会话失效：302 到 `sfzt.ahstu.edu.cn/sso/login?service=…`（已实测），
+     *   [SchoolHttp] 的 redirectsToLogin 会识别，走 [FetchError.NotLoggedIn]。
+     *
+     * ## 与课表同样的「入口页 → 数据页」两步法
+     *
+     * 课表先 GET `courseTableForStd.action` 拿 `ids` / `semester.id`，再请求数据页。
+     * 考试页同理：先 GET [EXAM_ENTRY]（`stdExamTable.action`），从页面里读出
+     * 「考试批次 / 考试类型」下拉与当前学期参数；再拼出 [EXAM_TABLE] 的请求。
+     *
+     * 用户实测：**期中考试批次没有信息，只有期末考试批次有数据**，页面上可切换。
+     * 因此不能写死一个 `examBatch.id`；入口页给出的候选里优先选带「期末」字样的那一档。
+     * 全程只请求页面明确给出的候选，绝不枚举/扫描 ID。
+     */
+    const val EXAM_ENTRY = "$EAMS/stdExamTable.action"
+    const val EXAM_TABLE = "$EAMS/stdExamTable!examTable.action"
+    const val DEFAULT_EXAM_BATCH_ID = "862"
+
+    fun examTableUrl(batchId: String = DEFAULT_EXAM_BATCH_ID): String =
+        "$EXAM_TABLE?examBatch.id=" + urlEncode(batchId)
+
+    /**
+     * 按入口页解析出的候选项拼 URL。
+     *
+     * **本校实测：`examBatch.id` 是必需参数。** 只传 `examType.id` 时 Struts action
+     * 取不到考试批次，会直接返回 HTTP 500 —— 这正是 1.2.1 里点「期末考试 / 期中考试」
+     * 报错、而默认抓取却能成功的原因。
+     *
+     * 因此无论用户切到哪个考试类型，都保留批次 ID；`examType.id` 只作为附加筛选条件，
+     * 并且只有在教务页面明确给出该候选时才会出现（见 [dev.chronotable.core.net.ExamFetcher]）。
+     */
+    fun examTableUrl(batch: dev.chronotable.core.model.ExamBatch, semesterId: String = ""): String =
+        buildString {
+            append(EXAM_TABLE).append('?')
+            append("examBatch.id=").append(
+                urlEncode(if (batch.param == "examBatch.id") batch.id else DEFAULT_EXAM_BATCH_ID),
+            )
+            if (batch.param != "examBatch.id") append('&').append(batch.query())
+            if (semesterId.isNotBlank()) append("&semester.id=").append(urlEncode(semesterId))
+        }
+
     fun casLoginUrl(service: String = "$EAMS/login.action"): String =
         "$CAS_LOGIN?service=" + urlEncode(service)
 

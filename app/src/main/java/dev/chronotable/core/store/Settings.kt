@@ -26,6 +26,12 @@ data class Settings(
     val lastStudentId: String = "",
     /** 校区：决定每节课的作息时间（"FENGYANG" / "CHUZHOU"） */
     val campus: String = "FENGYANG",
+    /**
+     * 是否记住账号密码（AES-GCM 加密落盘，独立密钥）。
+     * 默认开启：登录一次后，会话失效时自动回填账号密码，用户只需完成滑块。
+     * 用户可随时在设置页关闭（同时删除已存凭据）。
+     */
+    val rememberCredentials: Boolean = true,
     /** 设置文件的 schema 版本，便于日后迁移 */
     val schema: Int = SCHEMA,
 ) {
@@ -37,6 +43,7 @@ data class Settings(
         put("showWeekend", showWeekend)
         put("studentId", lastStudentId)
         put("campus", campus)
+        put("rememberCredentials", rememberCredentials)
     }.toString()
 
     companion object {
@@ -51,6 +58,7 @@ data class Settings(
                 showWeekend = o.optBoolean("showWeekend", true),
                 lastStudentId = o.optString("studentId"),
                 campus = o.optString("campus", "FENGYANG"),
+                rememberCredentials = if (o.has("rememberCredentials")) o.optBoolean("rememberCredentials", true) else true,
                 schema = o.optInt("schema", 0),
             )
         }.getOrDefault(Settings())

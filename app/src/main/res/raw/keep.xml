@@ -10,6 +10,9 @@
 
   同理，`AndroidManifest` 的 roundIcon 在部分机型上依赖 `ic_launcher_round`，
   一旦被裁剪，桌面会退回默认机器人图标。
+
+  `@raw/update_ca` 只被 `network_security_config.xml` 间接引用（且经由 Manifest 挂载），
+  资源缩减器看不出这条引用链，误删会让内置更新因为证书不受信任而永久失败。
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@mipmap/ic_launcher,@mipmap/ic_launcher_full,@mipmap/ic_launcher_round" />
+    tools:keep="@mipmap/ic_launcher,@mipmap/ic_launcher_full,@mipmap/ic_launcher_round,@raw/update_ca" />

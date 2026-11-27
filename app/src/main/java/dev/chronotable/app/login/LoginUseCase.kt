@@ -1,6 +1,7 @@
 package dev.chronotable.app.login
 
 import dev.chronotable.app.state.LoginPhase
+import dev.chronotable.app.state.PostLoginAction
 import dev.chronotable.app.state.StateStore
 import dev.chronotable.core.net.AhstuEndpoints
 import dev.chronotable.core.net.SchoolHttp
@@ -21,6 +22,8 @@ class LoginUseCase(
     private val store: StateStore,
     private val http: SchoolHttp,
     private val importer: TimetableImportUseCase,
+    /** 会话失效发生在考试页时，滑块完成后续做考试导入而非课表 */
+    private val examImporter: ExamImportUseCase,
 ) {
 
     /** 第一步：打开学校登录页 */
@@ -65,26 +68,53 @@ class LoginUseCase(
         store.setSessionSource(WebCookies.describe(cookies) + " ← " + WebCookies.lastSource)
         // 立即落盘，换进程 / 重启后仍可继续更新课表
         store.saveCookies(byHost)
-        store.updateLogin {
-            it.copy(phase = LoginPhase.Fetching, webUrl = "", hint = "正在读取你的课表…", message = "")
-        }
-        if (!importer.start()) {
+        // 会话失效可能发生在考试页：按 postLogin 决定登录后抓课表还是续做考试导入。
+        // 两种路径都不需要用户再点一次按钮。
+        if (store.current.login.postLogin == PostLoginAction.Exam) {
+            val preview = store.current.examImport.previewRequested
             store.updateLogin {
-                it.copy(phase = LoginPhase.Failed, message = "导入正在进行中", hint = "请等待当前这一次结束。")
+                it.copy(phase = LoginPhase.Fetching, webUrl = "", hint = "正在读取考试安排…", message = "")
+            }
+            if (!examImporter.start(preview)) {
+                store.updateLogin {
+                    it.copy(phase = LoginPhase.Failed, message = "导入正在进行中", hint = "请等待当前这一次结束。")
+                }
+            }
+        } else {
+            store.updateLogin {
+                it.copy(phase = LoginPhase.Fetching, webUrl = "", hint = "正在读取你的课表…", message = "")
+            }
+            if (!importer.start()) {
+                store.updateLogin {
+                    it.copy(phase = LoginPhase.Failed, message = "导入正在进行中", hint = "请等待当前这一次结束。")
+                }
             }
         }
     }
 
-    /** 失败后重试：只重抓，不重新登录 */
+    /** 失败后重试：只重抓，不重新登录；考试链路的失败面板也走这里 */
     fun retry() {
-        // 正在跑就别再置 Fetching：TimetableImportUseCase.start() 发现已有任务会直接返回，
-        // 界面就会停在"正在读取课表"而实际没有任何请求（B-06 的卡死来源）
-        if (importer.isRunning) {
-            store.updateLogin { it.copy(hint = "正在读取你的课表…") }
+        val forExam = store.current.login.postLogin == PostLoginAction.Exam
+        val running = if (forExam) examImporter.isRunning else importer.isRunning
+        // 正在跑就别再置 Fetching：start() 发现已有任务会直接返回，
+        // 界面就会停在"正在读取"而实际没有任何请求（B-06 的卡死来源）
+        if (running) {
+            store.updateLogin { it.copy(hint = if (forExam) "正在读取考试安排…" else "正在读取你的课表…") }
             return
         }
-        store.updateLogin { it.copy(phase = LoginPhase.Fetching, message = "", hint = "正在读取你的课表…") }
-        if (!importer.start()) {
+        store.updateLogin {
+            it.copy(
+                phase = LoginPhase.Fetching,
+                message = "",
+                hint = if (forExam) "正在读取考试安排…" else "正在读取你的课表…",
+            )
+        }
+        val started = if (forExam) {
+            examImporter.start(store.current.examImport.previewRequested)
+        } else {
+            importer.start()
+        }
+        if (!started) {
             // 极端竞态兜底：start() 没真的启动就回滚，绝不把界面留在 Fetching
             store.updateLogin {
                 it.copy(phase = LoginPhase.Failed, message = "没能开始导入", hint = "请稍后重试，或重新登录。")
@@ -92,6 +122,9 @@ class LoginUseCase(
         }
     }
 
-    /** 离开登录流程：中断正在进行的抓取 */
-    fun abort() = importer.cancel()
+    /** 离开登录流程：中断正在进行的抓取（课表与考试两条链路都停） */
+    fun abort() {
+        importer.cancel()
+        examImporter.cancel()
+    }
 }

@@ -1,22 +1,30 @@
 package dev.chronotable.ui.screens
 
-import dev.chronotable.core.labelWithTime
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chronotable.app.state.UiState
 import dev.chronotable.core.model.Timetable
-import dev.chronotable.core.domain.ScheduleDomain
 import dev.chronotable.ui.design.AppColor
 import dev.chronotable.ui.design.AppType
 import dev.chronotable.ui.design.GroupedCard
@@ -59,12 +66,13 @@ fun SettingsScreen(
     onToggleWeekend: (Boolean) -> Unit,
     onCampus: (dev.chronotable.core.model.Campus) -> Unit,
     onFollowToday: (Boolean) -> Unit,
+    rememberCredentials: Boolean,
+    onToggleRememberCredentials: (Boolean) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 开学日期只读一次：scheduleView 是缓存的，但没必要为两个字段触发两次访问
     val firstMonday = state.scheduleView.firstMonday
-    val firstMondaySource = state.scheduleView.firstMondaySource
     var confirmClear by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
 
@@ -83,64 +91,85 @@ fun SettingsScreen(
         GroupedCard {
             RowItem(
                 title = "重新登录 / 更新课表",
-                subtitle = if (timetable == null) "还没有导入课表" else "上次更新：${sourceText(timetable)}",
                 onClick = onLogin,
-                showDivider = false,
+                showDivider = true,
                 value = null,
+            )
+            SwitchItem(
+                title = "记住账号密码",
+                checked = rememberCredentials,
+                onChecked = onToggleRememberCredentials,
+                showDivider = false,
             )
         }
 
         Spacer(Modifier.height(Space.xl))
         SectionTitle("学期")
         GroupedCard {
-            // 校区决定每节课的作息：滁州校区整体比凤阳/龙湖晚 20 分钟
+            // 校区决定每节课的作息：滁州校区整体比龙湖/凤阳晚 20 分钟
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Space.cardPadding, vertical = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("校区", style = AppType.Body)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        dev.chronotable.core.model.Campus.of(state.settings.campus).labelWithTime(),
-                        style = AppType.Caption,
-                    )
-                }
+                Text("校区", style = AppType.Body)
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.cardPadding)
-                    .clip(RoundedCornerShape(Radius.m))
-                    .background(AppColor.Grouped)
-                    .padding(3.dp),
-            ) {
-                Row(Modifier.fillMaxWidth()) {
-                    dev.chronotable.core.model.Campus.entries.forEach { campus ->
-                        val active = dev.chronotable.core.model.Campus.of(state.settings.campus) == campus
-                        val bg by androidx.compose.animation.animateColorAsState(
-                            if (active) AppColor.Surface else androidx.compose.ui.graphics.Color.Transparent,
-                            label = "campus-seg",
-                        )
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(Radius.s))
-                                .background(bg)
-                                .clickable { onCampus(campus) }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                campus.label.substringBefore(" /").substringBefore("校区"),
-                                style = AppType.Body.copy(
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) AppColor.Text else AppColor.TextSecondary,
-                                ),
-                                maxLines = 1,
+            // 校区切换：与底部导航栏同一套「滑动胶囊」——选中态是一块会滑过去的胶囊，
+            // 而不是两个各自渐变底色；动画参数（spring 0.8f / 520f）与 BottomBar 完全一致。
+            Box(Modifier.fillMaxWidth().padding(horizontal = Space.cardPadding)) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(Radius.m))
+                        .background(AppColor.Grouped),
+                ) {
+                    val campuses = dev.chronotable.core.model.Campus.entries
+                    val current = dev.chronotable.core.model.Campus.of(state.settings.campus)
+                    val selectedIndex = campuses.indexOf(current).coerceAtLeast(0)
+                    val itemWidth = maxWidth / 2
+                    val pillX by animateDpAsState(
+                        targetValue = 4.dp + itemWidth * selectedIndex.toFloat(),
+                        animationSpec = spring(dampingRatio = 0.8f, stiffness = 520f),
+                        label = "campus-pill",
+                    )
+                    Box(
+                        Modifier
+                            .offset(x = pillX, y = 4.dp)
+                            .size(itemWidth - 8.dp, 36.dp)
+                            .clip(RoundedCornerShape(Radius.s))
+                            .background(AppColor.Surface),
+                    )
+                    Row(Modifier.fillMaxSize()) {
+                        campuses.forEach { campus ->
+                            val active = campus == current
+                            val color by animateColorAsState(
+                                if (active) AppColor.Text else AppColor.TextSecondary,
+                                tween(160),
+                                label = "campus-label",
                             )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(Radius.s))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { onCampus(campus) },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    campus.shortLabel,
+                                    style = AppType.Body.copy(
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = color,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -155,11 +184,6 @@ fun SettingsScreen(
             )
             RowItem(
                 title = "开学第一周",
-                subtitle = when (firstMondaySource) {
-                    ScheduleDomain.FirstMondaySource.MANUAL -> "你手动设置（仅本学期有效）"
-                    ScheduleDomain.FirstMondaySource.SEMESTER -> "来自教务系统"
-                    ScheduleDomain.FirstMondaySource.NONE -> "决定「现在是第几周」"
-                },
                 onClick = { pickDate = !pickDate },
                 value = firstMonday?.toString() ?: "未设置",
             )
@@ -186,13 +210,11 @@ fun SettingsScreen(
         GroupedCard {
             SwitchItem(
                 title = "显示周末",
-                subtitle = "关掉后只显示周一到周五",
                 checked = state.settings.showWeekend,
                 onChecked = onToggleWeekend,
             )
             SwitchItem(
                 title = "自动定位本周",
-                subtitle = "打开应用时跳到当前周",
                 checked = state.settings.followToday,
                 onChecked = onFollowToday,
                 showDivider = false,
@@ -203,9 +225,10 @@ fun SettingsScreen(
         SectionTitle("关于")
         GroupedCard {
             RowItem(title = "课表来源", value = "安徽科技学院 教务系统", onClick = null)
-            RowItem(title = "数据存储", value = "仅本机", onClick = null)
-            RowItem(title = "版本", value = "安科课程表 1.0.0", onClick = null, showDivider = false)
+            RowItem(title = "数据存储", value = "仅本机", onClick = null, showDivider = false)
         }
+        Spacer(Modifier.height(Space.s))
+        UpdateSection()
 
         Spacer(Modifier.height(Space.xl))
         if (!confirmClear) {
@@ -244,27 +267,8 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(Space.xl))
-        Text(
-            "仅读取你自己的课表，不修改教务系统数据。",
-            style = AppType.Caption,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            "不上传、不分享任何个人信息。",
-            style = AppType.Caption,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
         Spacer(Modifier.height(Space.l))
     }
-}
-
-private fun sourceText(t: Timetable): String {
-    if (t.importedAt <= 0) return "—"
-    val d = java.time.Instant.ofEpochMilli(t.importedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    return "${d.monthValue}月${d.dayOfMonth}日"
 }
 
 private fun defaultMonday(today: LocalDate): LocalDate =
@@ -282,7 +286,6 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun RowItem(
     title: String,
-    subtitle: String? = null,
     value: String? = null,
     onClick: (() -> Unit)? = null,
     showDivider: Boolean = true,
@@ -294,13 +297,7 @@ private fun RowItem(
             .padding(horizontal = Space.cardPadding, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = AppType.Body)
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = AppType.Caption)
-            }
-        }
+        Text(title, style = AppType.Body, modifier = Modifier.weight(1f))
         if (value != null) {
             Text(value, style = AppType.Body.copy(color = AppColor.TextSecondary), maxLines = 1)
         }
@@ -323,7 +320,6 @@ private fun RowItem(
 @Composable
 private fun SwitchItem(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onChecked: (Boolean) -> Unit,
     showDivider: Boolean = true,
@@ -335,11 +331,7 @@ private fun SwitchItem(
             .padding(horizontal = Space.cardPadding, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = AppType.Body)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = AppType.Caption)
-        }
+        Text(title, style = AppType.Body, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onChecked,

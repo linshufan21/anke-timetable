@@ -83,13 +83,14 @@ fun BottomBar(
             .padding(top = Space.s, bottom = Space.xs),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val itemWidth = maxWidth / 2
+            // 三等分：课表 / 考试 / 设置。tab.ordinal 决定胶囊停在第几格。
+            val itemWidth = maxWidth / 3
             val index = tab.ordinal.toFloat()
-            // 胶囊比整格窄：留出的空隙让"选中"看起来是一块浮起来的标签，而不是半屏底色
-            val pillWidth = itemWidth - 56.dp
+            // 胶囊比整格窄：留出的空隙让"选中"看起来是一块浮起来的标签，而不是整格底色
+            val pillWidth = itemWidth - 24.dp
             val pillHeight = 44.dp
             val pillX by animateDpAsState(
-                targetValue = itemWidth * index + 28.dp,
+                targetValue = itemWidth * index + 12.dp,
                 animationSpec = androidx.compose.animation.core.spring(
                     dampingRatio = 0.8f,
                     stiffness = 520f,
@@ -105,6 +106,7 @@ fun BottomBar(
             )
             Row(Modifier.fillMaxWidth()) {
                 TabItem("课表", tab == Tab.Schedule, Modifier.weight(1f)) { onTab(Tab.Schedule) }
+                TabItem("考试", tab == Tab.Exam, Modifier.weight(1f)) { onTab(Tab.Exam) }
                 TabItem("设置", tab == Tab.Settings, Modifier.weight(1f)) { onTab(Tab.Settings) }
             }
         }
@@ -173,6 +175,25 @@ private fun TabGlyph(label: String, color: Color) {
                         style = Stroke(stroke),
                     )
                 }
+            }
+            "考试" -> {
+                // 日历/试卷：外框 + 顶部横线 + 一条对勾
+                val r = CornerRadius(w * 0.14f)
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.12f, h * 0.16f),
+                    size = Size(w * 0.76f, h * 0.7f),
+                    cornerRadius = r,
+                    style = Stroke(stroke),
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(w * 0.12f, h * 0.36f),
+                    end = Offset(w * 0.88f, h * 0.36f),
+                    strokeWidth = stroke,
+                )
+                drawLine(color, Offset(w * 0.34f, h * 0.64f), Offset(w * 0.46f, h * 0.76f), stroke)
+                drawLine(color, Offset(w * 0.46f, h * 0.76f), Offset(w * 0.7f, h * 0.5f), stroke)
             }
             else -> {
                 val r = w * 0.34f

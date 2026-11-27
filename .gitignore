@@ -12,8 +12,23 @@ captures/
 # —— 本机私有配置（含 SDK 路径与签名口令）——
 local.properties
 
-# —— 仓库内工具链（1GB+，绝不入库）——
-tools/
+# —— 仓库内工具链（数 GB，绝不入库）——
+#
+# 注意：这里只排除**大体积工具链与私有资料**，工程脚本必须入库。
+# 曾经的写法是 `tools/`，结果把 push-update.py、verify-release.sh、
+# proguard-dictionary.txt 一起排除了 —— 别人 clone 后连 release 包都构建不了
+# （proguard-rules.pro 引用了 ../tools/proguard-dictionary.txt）。
+# 结论：目录级排除会误伤，必须逐个写明。
+tools/sdk/
+tools/gradle/
+tools/_aar/
+tools/_archive/
+tools/ref/
+tools/frames/
+tools/domtest/
+tools/keystore/
+tools/update-tls/server.key
+tools/_resign/
 android-sdk/
 probe/
 
@@ -23,6 +38,19 @@ probe/
 *.mp4
 !app/src/main/res/mipmap-*/*.png
 
+# —— 部署暂存区：脚本入库，APK 与清单是构建产物不入库 ——
+# deploy/ 是打包服务器部署包的工作目录，APK 由 deliverables/ 复制过来，
+# 再存一份 1.6MB 二进制到 git 里没有意义，且容易与 deliverables/ 版本不一致。
+deploy/*.apk
+deploy/update.json
+deploy/update.json.sig
+
+# —— 调试落盘产物（含真实课表数据，绝不入库）——
+# release 不写这些文件（rawSink 仅 BuildConfig.DEBUG 生效），
+# 但 debug 联调后会在工程里留下副本，历史上曾是 app/tools/last_script.js。
+last_script.js
+app/tools/
+
 # —— IDE ——
 .idea/
 *.iml
@@ -30,3 +58,13 @@ probe/
 
 # —— 注意：gradle/wrapper/gradle-wrapper.jar 必须入库 ——
 !gradle/wrapper/gradle-wrapper.jar
+
+# —— 明确保留：发布/校验/部署脚本与构建输入 ——
+!tools/push-update.py
+!tools/verify-release.sh
+!tools/verify-release.ps1
+!tools/publish-update.sh
+!tools/deploy.ps1
+!tools/proguard-dictionary.txt
+!tools/update-source.txt
+!tools/update-tls/server.crt

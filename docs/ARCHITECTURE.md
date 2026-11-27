@@ -1,5 +1,9 @@
 # 架构说明
 
+> **相关文档**：工程规范与故障排查见 [ENGINEERING.md](ENGINEERING.md)；
+> 用户可见变更见 [CHANGELOG.md](CHANGELOG.md)。
+> 本文档只描述**代码结构**与层间契约。
+
 > **实现状态徽标**：`✅ 已实现` / `🚧 计划中` / `❌ 已移除`。
 > 本文件每一条"硬规矩"都给出对应的代码位置；没有代码位置的条目视为**不存在**，
 > 不应被用来验收。（上一版这里描述过 `UiState.outgoingWeek`、`ScheduleDomain.settleWeek`、

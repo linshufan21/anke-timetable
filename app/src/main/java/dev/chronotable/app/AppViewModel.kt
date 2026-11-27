@@ -3,9 +3,13 @@ package dev.chronotable.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.chronotable.app.login.ExamImportUseCase
 import dev.chronotable.app.login.LoginUseCase
 import dev.chronotable.app.login.TimetableImportUseCase
+import dev.chronotable.app.state.ExamImportPhase
+import dev.chronotable.app.state.ExamImportState
 import dev.chronotable.app.state.LoginPhase
+import dev.chronotable.app.state.PostLoginAction
 import dev.chronotable.app.state.StateStore
 import dev.chronotable.app.state.Tab
 import dev.chronotable.app.state.UiState
@@ -13,6 +17,7 @@ import dev.chronotable.BuildConfig
 import dev.chronotable.core.async.AppDispatchers
 import dev.chronotable.core.async.AppScope
 import dev.chronotable.core.model.Course
+import dev.chronotable.core.net.ExamFetcher
 import dev.chronotable.core.net.ProbeResult
 import dev.chronotable.core.net.SchoolHttp
 import dev.chronotable.core.net.TimetableFetcher
@@ -63,6 +68,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onlineCheck = { connectivity.isOnline() },
     )
 
+    // —— 考试抓取（同样只在 debug 落盘原始响应，便于核对解析规则）
+    private val examFetcher = ExamFetcher(
+        http = http,
+        onlineCheck = { connectivity.isOnline() },
+        rawSink = if (BuildConfig.DEBUG) {
+            { name, raw -> runCatching { java.io.File(filesDir, name).writeText(raw) } }
+        } else {
+            null
+        },
+    )
+
     // —— 状态层
     private val store = StateStore(repo, AppScope.scope)
     val state: StateFlow<UiState> = store.state
@@ -73,13 +89,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // —— 用例
     private val importer = TimetableImportUseCase(store, fetcher, viewModelScope) { _events.trySend(it) }
-    private val login = LoginUseCase(store, http, importer)
+    private val examImporter = ExamImportUseCase(
+        store = store,
+        fetcher = examFetcher,
+        scope = viewModelScope,
+        notify = { _events.trySend(it) },
+        persist = { exams -> repo.saveExams(exams) },
+    )
+    private val login = LoginUseCase(store, http, importer, examImporter)
+
+    /** 考试页请求节流：避免连点给学校服务器制造异常流量 */
+    private var lastExamActionAt = 0L
 
     init {
-        // 冷启动：IO 线程一次读完三份文件 → 提交数据 → 预热索引 → 开始走时钟
+        // 冷启动：IO 线程一次读完各文件 → 提交数据 → 预热索引 → 开始走时钟
         viewModelScope.launch {
-            val cookies = store.bootstrap()
-            http.importCookies(cookies)
+            val snapshot = store.bootstrap()
+            http.importCookies(snapshot.cookies)
+            store.setSavedCredentials(snapshot.credentials)
+            store.setExams(snapshot.exams)
             store.warmUp()
         }
         viewModelScope.launch { tickClock() }
@@ -107,6 +135,107 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun select(course: Course?) = store.select(course)
 
     fun toast(message: String?) = store.toast(message)
+
+    // ------------------------------------------------------------ 考试
+    fun addExam(exam: dev.chronotable.core.model.Exam) {
+        store.addExam(exam)
+        repo.saveExams(store.current.exams)
+        toast("已添加「${exam.name}」")
+    }
+
+    fun addExams(exams: List<dev.chronotable.core.model.Exam>) {
+        if (exams.isEmpty()) return
+        store.addExams(exams)
+        repo.saveExams(store.current.exams)
+        toast("已导入 ${exams.size} 场考试")
+    }
+
+    fun removeExam(id: Long) {
+        store.removeExam(id)
+        repo.saveExams(store.current.exams)
+        toast("已删除")
+    }
+
+    // ------------------------------------------------ 教务导入 / 考试刷新
+
+    /** 「教务导入」按钮：抓取后先预览，用户确认才写盘 */
+    fun importExamsFromEams() = beginExamAction(preview = true)
+
+    /** 标题右侧「刷新」：抓取后直接合并，仅手动触发（不进页面自动刷新） */
+    fun refreshExams() = beginExamAction(preview = false)
+
+    /**
+     * 切换教务页面上的显示内容（期中考试 / 期末考试 / 补考…）。
+     * 用户实测期中无数据、期末才有；这里保留用户选择，后续刷新也沿用。
+     */
+    fun selectExamBatch(batch: dev.chronotable.core.model.ExamBatch) =
+        beginExamAction(preview = true, batch = batch, force = true)
+
+    private fun beginExamAction(
+        preview: Boolean,
+        batch: dev.chronotable.core.model.ExamBatch? = null,
+        force: Boolean = false,
+    ) {
+        if (examImporter.isRunning) return
+        val now = System.currentTimeMillis()
+        // 用户主动切换批次属于明确意图，不受节流限制（但仍是一次性单请求）
+        if (!force && now - lastExamActionAt < EXAM_ACTION_THROTTLE_MS) {
+            toast("刚更新过，请稍等半分钟再试")
+            return
+        }
+        lastExamActionAt = now
+        // 保留已有批次列表与用户选择，避免切换/登录后丢失
+        store.setExamImport(
+            store.current.examImport.copy(
+                phase = ExamImportPhase.Fetching,
+                previewRequested = preview,
+                pinnedBatch = batch ?: store.current.examImport.pinnedBatch,
+                message = "",
+                advice = "",
+                diagnostics = emptyList(),
+            ),
+        )
+
+        viewModelScope.launch {
+            // 与课表刷新共用一次会话探测：考试页与课表同域，不额外发请求
+            val probe = withContext(AppDispatchers.io) {
+                runCatching { fetcher.probe() }.getOrElse {
+                    ProbeResult.Offline(it.message ?: "无法连接")
+                }
+            }
+            if (probe is ProbeResult.Online && !probe.needLogin) {
+                if (!examImporter.start(preview, batch)) {
+                    store.setExamImport(
+                        ExamImportState(
+                            phase = ExamImportPhase.Failed,
+                            message = "正在更新中",
+                            advice = "请稍候再试。",
+                            previewRequested = preview,
+                        ),
+                    )
+                }
+            } else {
+                // 会话失效：打开登录向导（凭据已预填），滑块完成后自动续做本次动作
+                store.openLogin(PostLoginAction.Exam)
+                val hint = if (probe is ProbeResult.Online) {
+                    "登录已过期，账号密码已填好，完成滑块即可继续"
+                } else {
+                    "当前无法连接学校服务器，可重试或稍后再试"
+                }
+                store.updateLogin { it.copy(hint = hint) }
+            }
+        }
+    }
+
+    /** 预览浮层点「确认导入」 */
+    fun confirmEamsImport() = examImporter.confirm()
+
+    /** 放弃预览 / 关闭失败提示 */
+    fun dismissEamsImport() = examImporter.cancel()
+
+    private companion object {
+        const val EXAM_ACTION_THROTTLE_MS = 30_000L
+    }
 
     // ------------------------------------------------------------ 设置
 
@@ -153,6 +282,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openLogin() = store.openLogin()
 
+    /**
+     * 刷新课表：会话有效则静默抓取（零输入、无滑块），失效才打开登录向导。
+     *
+     * 这是「凭据记忆」方案的核心体验：已存 Cookie 有效时，点一下刷新直接更新；
+     * 只有学校把会话踢回登录页时，才需要用户完成一次滑块（账号密码已自动填好）。
+     * 失败面板依赖 login.open，所以静默抓取也在登录层内以 Fetching 阶段执行，
+     * 保证失败可见；成功时 importer 会自动关闭登录层回到课表。
+     */
+    fun refresh() = viewModelScope.launch {
+        val probe = withContext(AppDispatchers.io) {
+            runCatching { fetcher.probe() }.getOrElse {
+                dev.chronotable.core.net.ProbeResult.Offline(it.message ?: "无法连接")
+            }
+        }
+        if (probe is dev.chronotable.core.net.ProbeResult.Online && !probe.needLogin) {
+            // 会话有效：打开登录层但直接进入抓取阶段，避免表单闪烁
+            store.openLogin()
+            store.updateLogin { it.copy(phase = LoginPhase.Fetching, hint = "正在更新…", message = "") }
+            if (!importer.start()) {
+                store.updateLogin { it.copy(phase = LoginPhase.Failed, message = "正在更新中", hint = "请稍候重试") }
+            }
+        } else {
+            // 会话失效 / 无网：走登录向导（凭据已在 openLogin 中预填）
+            store.openLogin()
+            val hint = if (probe is dev.chronotable.core.net.ProbeResult.Online) {
+                "登录已过期，账号密码已填好，完成滑块即可更新"
+            } else {
+                "当前无法连接学校服务器，可重试或稍后再试"
+            }
+            store.updateLogin { it.copy(hint = hint) }
+        }
+    }
+
     fun closeLogin() {
         login.abort()
         store.closeLogin()
@@ -177,8 +339,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.backToCredentials()
     }
 
-    /** WebView 登录完成，交出 Cookie */
-    fun finishWebLogin(cookies: List<WebCookies.Entry>) = login.onCookies(cookies)
+    /** WebView 登录完成，交出 Cookie；同时按开关记忆凭据 */
+    fun finishWebLogin(cookies: List<WebCookies.Entry>) {
+        val s = store.current.login
+        if (s.rememberCredentials && s.studentId.isNotBlank() && s.password.isNotBlank()) {
+            val cred = dev.chronotable.core.store.SavedCredentials(
+                studentId = s.studentId,
+                password = s.password,
+                savedAt = System.currentTimeMillis(),
+            )
+            repo.saveCredentials(cred)
+            store.setSavedCredentials(cred)
+        }
+        login.onCookies(cookies)
+    }
+
+    /** 切换「记住账号密码」：关闭时立即删除已存凭据 */
+    fun setRememberCredentials(on: Boolean) {
+        updateSettings { it.copy(rememberCredentials = on) }
+        store.updateLogin { it.copy(rememberCredentials = on) }
+        if (!on) {
+            repo.clearCredentials()
+            store.setSavedCredentials(null)
+        }
+    }
 
     fun retryFetch() = login.retry()
 
@@ -198,6 +382,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         login.abort()
         viewModelScope.launch {
             store.clearAll { http.clearCookies() }
+            store.setSavedCredentials(null)
             runCatching { java.io.File(filesDir, "last_script.js").delete() }
         }
     }

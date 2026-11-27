@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络策略：**默认禁止明文，仅学校域名放行 HTTP**。
+
+  ## 为什么必须给学校域名放行明文（1.4.3 的关键修复）
+
+  本校的统一身份认证与教务系统（`sfzt.ahstu.edu.cn` / `jwxt.ahstu.edu.cn` /
+  `sso.ahstu.edu.cn`）**实际使用 `http://`**，见 `docs/eams-format.md` 记录的协议事实。
+  1.4.0 的安全加固把全局 `cleartextTrafficPermitted` 设成 `false`，于是 WebView 打开
+  登录页时请求被系统网络策略直接拦掉。这种拦截**不会回调 `onReceivedError`**，
+  表现形式就是「进度条停在 10%、整页纯白、永远没有失败页」—— 与 SSL 证书错误无关，
+  所以前几轮反复放行 TLS 校验都没有效果。
+
+  ## 边界
+
+   - `base-config` 仍为 `false`：非学校域名一律禁止明文，更新链路接口另外在业务层
+     强制 HTTPS（`UpdatePolicy.isAllowedUrl`），两层都不放松；
+   - 只对 `ahstu.edu.cn` 及其子域放行明文，`includeSubdomains="true"`，
+     其它任何站点（含伪装域名）不受影响；
+   - 额外信任的只有发布方自签的更新服务器证书（`@raw/update_ca`），
+     系统 CA 照常信任；
+   - 更新链路另有 SHA-256、大小、包名、签名证书、versionCode 递增五重校验。
+-->
+<network-security-config>
+    <!-- 默认：全面禁止明文，保持原有的加固基线 -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/update_ca" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      学校域名：例外放行明文 HTTP。
+      这些站点的证书状况与协议由学校决定，客户端无权要求其升级；
+      不放行就等于登录页永远打不开（1.4.0–1.4.2 的真机症状）。
+    -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ahstu.edu.cn</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/update_ca" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

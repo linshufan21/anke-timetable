@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** 主界面两个 Tab（课程模块已按需求删除） */
-enum class Tab { Schedule, Settings }
+/** 主界面三个 Tab（考试位于中间，底部栏三等分） */
+enum class Tab { Schedule, Exam, Settings }
 
 /** 学校所在时区：课表 / 校历 / 上课时刻一律按它计算，不跟随设备时区 */
 val SCHOOL_ZONE: java.time.ZoneId = java.time.ZoneId.of("Asia/Shanghai")
@@ -54,8 +54,45 @@ data class LoginState(
     val hint: String = "",
     /** 内嵌网页的地址 */
     val webUrl: String = "",
+    /** 是否记住账号密码（表单勾选；来自 Settings，默认开启） */
+    val rememberCredentials: Boolean = true,
+    /** 登录完成后要做的事：抓课表，还是续做考试导入/刷新 */
+    val postLogin: PostLoginAction = PostLoginAction.Timetable,
 ) {
     val canSubmit: Boolean get() = studentId.isNotBlank() && password.isNotBlank()
+}
+
+/**
+ * 登录向导的「后续动作」。
+ *
+ * 会话失效时，考试页也会打开同一套登录向导；滑块完成后不能再默认去抓课表，
+ * 否则用户会被切回课表 Tab、刚点的教务导入也丢了。
+ */
+enum class PostLoginAction { Timetable, Exam }
+
+/** 教务导入 / 考试刷新的瞬时状态（跨越登录向导，所以放全局而不放 Composable 的 remember） */
+enum class ExamImportPhase { Idle, Fetching, Preview, Failed }
+
+data class ExamImportState(
+    val phase: ExamImportPhase = ExamImportPhase.Idle,
+    /** Preview 阶段待确认的草稿 */
+    val drafts: List<dev.chronotable.core.model.Exam> = emptyList(),
+    /** 页面里没识别出来的行，预览中如实提示 */
+    val unparsed: List<String> = emptyList(),
+    val message: String = "",
+    val advice: String = "",
+    /** 本次动作是「教务导入（要预览）」还是「刷新（直接合并）」 */
+    val previewRequested: Boolean = true,
+    /** 教务页面上可切换的考试批次 / 类型（期中、期末、补考…） */
+    val batches: List<dev.chronotable.core.model.ExamBatch> = emptyList(),
+    /** 当前使用的批次 */
+    val selectedBatch: dev.chronotable.core.model.ExamBatch? = null,
+    /** 用户手动选中的批次；非空时不再自动挑选 */
+    val pinnedBatch: dev.chronotable.core.model.ExamBatch? = null,
+    /** 网络/解析诊断（表格数、表头命中），失败时展示便于定位 */
+    val diagnostics: List<String> = emptyList(),
+) {
+    val loading: Boolean get() = phase == ExamImportPhase.Fetching
 }
 
 /** 抓取过程的诊断记录（失败面板里展示，方便定位是哪一步出了问题） */
@@ -106,6 +143,12 @@ data class UiState(
     val login: LoginState = LoginState(),
     val selected: Course? = null,
     val diagnostics: Diagnostics = Diagnostics(),
+    /** 本机已存的凭据（加密文件读出的内存快照；仅含账号，密码不参与派生/展示） */
+    val savedCredentials: dev.chronotable.core.store.SavedCredentials? = null,
+    /** 用户导入的考试安排 */
+    val exams: List<dev.chronotable.core.model.Exam> = emptyList(),
+    /** 教务导入 / 刷新的流程状态 */
+    val examImport: ExamImportState = ExamImportState(),
 
 ) {
     /**
@@ -272,7 +315,7 @@ class StateStore(
      * 现在：一次 `withContext(IO)` 读完，回来后在当前线程**只写数据字段**，
      * 不碰导航字段，用户此前做的操作全部保留。
      */
-    suspend fun bootstrap(): Map<String, Map<String, String>> {
+    suspend fun bootstrap(): dev.chronotable.core.store.Repo.Snapshot {
         val snapshot = repo.loadAll()
         update {
             it.copy(
@@ -282,7 +325,7 @@ class StateStore(
                 clock = Clock.tick(),
             )
         }
-        return snapshot.cookies
+        return snapshot
     }
 
     // ------------------------------------------------------------ 导航
@@ -320,9 +363,41 @@ class StateStore(
 
     // ------------------------------------------------------------ 登录状态
 
-    fun openLogin() = update {
-        it.copy(login = LoginState(open = true, studentId = it.settings.lastStudentId))
+    /**
+     * 打开登录页。若用户开启记忆且有已存凭据，直接预填账号与密码，
+     * 这样会话失效时用户只需完成滑块，无需重新输入。
+     */
+    fun openLogin(action: PostLoginAction = PostLoginAction.Timetable) = update {
+        val cred = it.savedCredentials
+        val prefill = if (it.settings.rememberCredentials && cred != null) cred else null
+        it.copy(
+            login = LoginState(
+                open = true,
+                studentId = prefill?.studentId ?: it.settings.lastStudentId,
+                password = prefill?.password.orEmpty(),
+                rememberCredentials = it.settings.rememberCredentials,
+                postLogin = action,
+            ),
+        )
     }
+
+    /** 凭据文件读入后的内存快照更新 */
+    fun setSavedCredentials(c: dev.chronotable.core.store.SavedCredentials?) =
+        update { if (it.savedCredentials == c) it else it.copy(savedCredentials = c) }
+
+    // ------------------------------------------------------------ 考试
+    fun addExam(exam: dev.chronotable.core.model.Exam) =
+        update { it.copy(exams = (it.exams + exam).sortedBy { e -> e.start }) }
+
+    fun addExams(newExams: List<dev.chronotable.core.model.Exam>) =
+        update { it.copy(exams = (it.exams + newExams).sortedBy { e -> e.start }) }
+
+    fun removeExam(id: Long) = update { it.copy(exams = it.exams.filterNot { e -> e.id == id }) }
+
+    fun setExams(exams: List<dev.chronotable.core.model.Exam>) = update { it.copy(exams = exams) }
+
+    /** 教务导入 / 刷新流程状态的整批提交 */
+    fun setExamImport(state: ExamImportState) = update { it.copy(examImport = state) }
 
     fun closeLogin() = update { if (!it.login.open) it else it.copy(login = it.login.copy(open = false)) }
 

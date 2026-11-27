@@ -184,9 +184,12 @@ class ConcurrencyTest {
     fun repoWritesAreSerializedAndLatestWins() = runBlocking {
         withTimeout(20_000) {
             val repo = Repo(dir, NoCrypto, scope)
+            // 注意：saveSettings() 本身返回 Job。`async { saveSettings(...) }` 得到的是
+            // Deferred<Job>，awaitAll() 只等到「Job 已被创建」，并不等于写盘完成 ——
+            // 这里曾经因此偶发失败（final 被更早的 id-N 覆盖）。必须显式 join 每个 Job。
             (1..30).map { i ->
                 scope.async { repo.saveSettings(Settings(lastStudentId = "id-$i")) }
-            }.awaitAll()
+            }.awaitAll().forEach { it.join() }
             repo.saveSettings(Settings(lastStudentId = "final")).join()
             assertEquals("final", repo.readSettings().lastStudentId)
         }
