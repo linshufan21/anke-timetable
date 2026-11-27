@@ -11,6 +11,15 @@ captures/
 
 # —— 本机私有配置（含 SDK 路径与签名口令）——
 local.properties
+gradle-opt.ps1
+
+# —— 开发工具与服务端代码：仅本地保留，不推送到公开仓库 ——
+# 公开仓库（GitHub）只承载程序代码与文档。发版脚本、混淆字典、
+# 更新源地址、服务器实现一律留在本机，不得入库。
+tools/*
+deploy/*
+!tools/README.md
+!deploy/README.md
 
 # —— 仓库内工具链（数 GB，绝不入库）——
 #
@@ -59,12 +68,5 @@ app/tools/
 # —— 注意：gradle/wrapper/gradle-wrapper.jar 必须入库 ——
 !gradle/wrapper/gradle-wrapper.jar
 
-# —— 明确保留：发布/校验/部署脚本与构建输入 ——
-!tools/push-update.py
-!tools/verify-release.sh
-!tools/verify-release.ps1
-!tools/publish-update.sh
-!tools/deploy.ps1
-!tools/proguard-dictionary.txt
-!tools/update-source.txt
-!tools/update-tls/server.crt
+# 说明：早期这里有一批 `!tools/*.py` 之类的取反规则，目的是让发版脚本入库。
+# 现在公开仓库只承载程序代码，tools/ 与 deploy/ 已整体排除，取反规则全部移除。
