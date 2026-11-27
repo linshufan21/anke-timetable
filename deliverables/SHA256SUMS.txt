@@ -1,0 +1,52 @@
+# 产物校验清单
+# 校验方式（在本目录下）：sha256sum -c SHA256SUMS.txt
+# 注意：标准 SHA256SUMS 格式不支持行尾注释，说明请另起注释行。
+#
+# 当前唯一可发布版本
+0A7080AA2F7953DE1F30DC1466D836E07E7E5E6CEDC66A0C4B885C670335DA2C  ChronoTable-1.4.4-release-0a7080a.apk
+#
+# 配套服务器端部署包（纯公开内容：脚本/公钥/清单签名/APK；不含任何私钥或访问密钥）
+95F1DC688756E0E446BADD769E05338794CA284F29749DDF9068DDC23C2763AD  server/chronotable-server-deploy.zip
+#
+# 以下均已废弃，勿分发
+8603940B8A6D03C1FBCA4192AC745EA89E3AE95E22F5761A2FE4C851A14D8364  deprecated/ChronoTable-1.0.0-debug.apk
+6FE4E89181992595371E424BBAA99772B406D53E48FBD0FF3CC7DC9BB72B3393  deprecated/ChronoTable-1.0.0-release.apk
+# 0ae7990: WebView 从未 loadUrl，登录页白屏；已由 1.0.2 修复
+0AE79909EC1028B329CBD85283E9765D70C8856E36D77184A5AB789C55860607  deprecated/ChronoTable-1.0.1-release-0ae7990.apk
+# f053425: 导入成功后卡在"完成/正在打开课表"，不关闭登录层；已由 1.0.3 修复
+F05342580296399CE014F29FA69766E412BD243222C9BEC405FB0ED65273246A  deprecated/ChronoTable-1.0.2-release-f053425.apk
+# ab6d3ee: 导入后卡在完成页已修，但无凭据记忆；已由 1.0.4 修复
+AB6D3EE7B7A08348928A3BD7AF7DF242EFE6A53F3C771582876FD481F2E11D72  deprecated/ChronoTable-1.0.3-release-ab6d3ee.apk
+# a373af2: 凭据记忆 + 静默刷新，但无考试模块；已由 1.1.0 增加
+A373AF2C58F2CD05201A12A4CA39B79D048EAC75217DAC0CB8960775B6E75830  deprecated/ChronoTable-1.0.4-release-a373af2.apk
+# 1e1602c: 考试模块首版，仅手工/粘贴导入，无教务导入与刷新；已由 1.2.0 增加
+1E1602C515BEBD42ACDB6D15BDD1C11B5097A16708C285DB1CB2B653ED8EE4B4  deprecated/ChronoTable-1.1.0-release-1e1602c.apk
+# b07b94e: 教务导入首版，写死 examBatch.id=862，默认落在无数据的期中档且只解析一张表；已由 1.2.1 改为两步法
+B07B94E2F83BFF1D97543974311D9A6F8CDE10766672524FD82CE6293A15593D  deprecated/ChronoTable-1.2.0-release-b07b94e.apk
+# e871881: 两步法首版，但界面上的「期末/期中/补考/缓考」是虚构的 examType.id 兜底项，点击会 HTTP 500；已由 1.2.2 移除
+E871881AD4150EE0B5D01C5F92D7E973212E9D75A701D54D0E7C8E2DF5CC27F7  deprecated/ChronoTable-1.2.1-release-e871881.apk
+# d6f6986: 考试详情用固定黑色遮罩（上方阴影闪烁）、日期与时间分两行；已由 1.2.3 改为复用课程底部卡片
+D6F698658438EFDF6CDB7138D16C87A203F092B97CCE2304D3233C872FD4314D  deprecated/ChronoTable-1.2.2-release-d6f6986.apk
+# 9caab7a: 课表标题字号偏小、校区分段为渐变色、考试页残留大量调试说明文字；已由 1.2.4 精简
+9CAAB7AE87802B79F830C37098148023B4461B0690A4D8287F459D4136BF90D7  deprecated/ChronoTable-1.2.3-release-9caab7a.apk
+# 011d1a2: 只认带「时间」的表头，本校「考试安排」列的时间整列漏读，3 场考试全显示时间待定；已由 1.2.5 修复
+011D1A21A8B37EB8108D739B03E8B8709BAEE722D70147A6B2BC6F9BF235C39A  deprecated/ChronoTable-1.2.4-release-011d1a2.apk
+# ed1854c: 卡片交互是串行的（退出动画结束才清空状态、dismissing 锁、全屏遮罩吞触摸）；已由 1.2.6 改为状态即时 + 动画追赶
+ED1854C673D0BB1D20C86F3D9E63B54B528E642DB6E650989F070F2198F982E0  deprecated/ChronoTable-1.2.5-release-ed1854c.apk
+# 775a7eb: 进场动画期间遮罩未挂 clickable，点空白取消必须等卡片完全弹出；已由 1.2.7 改为进场第一帧起即可取消
+775A7EB0C90AE077D8AB0622CC9CF0F38E597D16855C27DDD6A3C36F81F1E89F  deprecated/ChronoTable-1.2.6-release-775a7eb.apk
+# 70b5c7e: 无内置更新模块，设置页仍有大量说明小字；已由 1.3.0 增加应用内更新并精简界面
+70B5C7EDD3573437B7BBEFEC07D2F8867A509AA7D5265191AAEA7DE5E14ECC67  deprecated/ChronoTable-1.2.7-release-70b5c7e.apk
+# 672f507: 更新源未预置，且不支持无域名的 IP 直连（自签证书未被信任），首次仍要手填 HTTPS 地址；已由 1.3.1 预置并内置信任证书
+672F507A51130AEE3B419C2BDE236B641F412FE37B937D444726B2D6337353DF  deprecated/ChronoTable-1.3.0-release-672f507.apk
+# db9c8bc: 更新源可在设置里查看/任意填写、清单无签名、WebView 无条件放行 TLS 错误；已由 1.4.0 修 P0/P1 并加离线签名信任根
+DB9C8BCA0153AC1D2523A8ADD8DDBC8919BCC5E650EEE352ABCE7F1D99D51425  deprecated/ChronoTable-1.3.1-release-db9c8bc.apk
+D010C35DF2FEA3017639C63E63918EC3987395CAEE68553635C90E180854021B  deprecated/ChronoTable-1.3.1-resigned-vc21-d010c35.apk
+# a030000: 1.4.0 把 TLS 错误码写死成「仅 SSL_UNTRUSTED 放行」、又给凭据密钥加锁屏限制，真机登录页被拦、无法导入课表；已由 1.4.1 回退
+A03000057CA3F519F6C5464A1142E91C8E9C19EA0F2F3FE17744F55F4E882CAD  deprecated/ChronoTable-1.4.0-release-a030000.apk
+# 2cb67b0: 1.4.1 仍留校域 host 白名单、跳转限制与 JS 来源校验，登录链路仍可能被拦；用户要求彻底放行，已由 1.4.2 清空登录模块全部校验
+2CB67B062E4374F982CE15DE3DDF31762BB36C30C97D00F0206354AEE3C68E61  deprecated/ChronoTable-1.4.1-release-2cb67b0.apk
+# d8b56b1: 1.4.2 只撤了 SSL 校验，但真正的根因是安全构建把明文 HTTP 全局禁掉；学校 SSO/教务是 http://，登录页被系统网络策略静默拦截（白屏停 10%）；已由 1.4.3 仅对 ahstu.edu.cn 放行明文
+D8B56B11A22832B1B2B856CB5BF76EAB6EC13035A7D5D4FFDD0B149E4A0D4A02  deprecated/ChronoTable-1.4.2-release-d8b56b1.apk
+# c2c9609: 1.4.3 的登录模块已全放行，但本机仍白屏卡 10%；问题不在 SSL/明文策略，需先回退到可用版本排查
+C2C960983D2FD6B996CDBC32B82B34A8CCB1225D9906C760219B203207F62BED  deprecated/ChronoTable-1.4.3-release-c2c9609.apk

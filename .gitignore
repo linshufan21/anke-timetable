@@ -1,7 +1,37 @@
-﻿*.jar
-*.class
+# ChronoTable 工作区忽略规则
+# 主仓库 master 只承载文档与交付物；Android 源码在 worktree 的分支中，有自己的 .gitignore。
+
+# —— 敏感探针数据（抓包 / Cookie / 令牌）——
 probe/
+
+# —— 本机私有配置（SDK 路径 / 签名口令）——
+local.properties
+*.keystore
+*.jks
+
+# —— 工具链与构建中间产物 ——
 android-sdk/
 .gradle/
 build/
-local.properties
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# —— 重签中间产物（构建残留，可随时重新生成）——
+tools/_resign/
+
+# —— 历史废弃包：不入库（41 MB 二进制，禁止分发）——
+# 当前可发布包 deliverables/ChronoTable-*.apk 与 server/ 部署包入库；
+# 每一版历史包在 GitHub Releases 里按 tag 存档，主仓库只留现行版本。
+# 本地文件保留不动，只是不再纳入版本管理。
+deliverables/deprecated/
+
+# —— IDE / 系统 ——
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# 说明：
+# - reports/ 与 deliverables/ 需要入库，不忽略。
+# - tools/_archive/ 的忽略由源码 worktree 的 .gitignore 负责（tools/ 整体已忽略）。
