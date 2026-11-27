@@ -1,212 +1,86 @@
-# ChronoTable · 安科课程表
+# ChronoTable 工作区
 
-> 一个没有广告、没有会员、没有登录页的安徽科技学院（AHSTU）安卓课表 App。
-> 从学校教务系统读取**你自己的**课表，解析后保存在本机，断网可看。
+Android 单机应用「ChronoTable（安科课程表）」的工程工作区。本文件说明目录职责、构建与交付约定，供后续维护者快速定位。
 
-- 版本：1.0.1（versionCode 2）
-- 包名：`dev.chronotable`
-- 最低支持：Android 8.0（API 26），目标 SDK 36
-- 体积：release ≈ 1.55 MB，debug ≈ 13 MB
-- 权限：仅 `INTERNET` / `ACCESS_NETWORK_STATE`（无存储、无定位、无通讯录、无后台）
-
-> **文档与代码一致性**：本文件只描述**当前代码里真实存在**的功能。
-> 每个功能都标了实现位置（文件:行），改代码时请同步改这里。
-> 历史版本与本轮修复记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
-
----
-
-## 1. 怎么用（三步）
-
-| 步骤 | 操作 | 说明 |
-|---|---|---|
-| 1 | 打开 App → 在表单里填学号与密码 | 表单由本应用绘制；点「继续」后会用内嵌 WebView 打开学校统一身份认证（`sfzt.ahstu.edu.cn`），并把学号密码**注入到学校页面的输入框**里。**滑块验证由你本人拖动**——这是学校服务端的行为校验，应用不参与、不破解 |
-| 2 | 验证通过 → 点 **我已完成验证，抓取课表** | 应用把 WebView 的会话 Cookie 带回原生 HTTP 客户端，按教务系统的正常页面流程读取课表页 |
-| 3 | 完成 | 课表落在本机，进入周视图。可在「设置」里改开学日期、切校区、清空数据、重新登录 |
-
-**登录信息会失效**：学校会话大约几周过期。失效后抓取会给出「登录状态没有生效」，
-在「设置 → 重新登录 / 更新课表」再走一次即可。
-
-> 当前版本**没有**课程清单页、没有 CSV / 文本粘贴导入、没有 `.ics` 导出。
-> 这些曾经写在旧版 README 里，但代码中并不存在（见 [docs/CHANGELOG.md](docs/CHANGELOG.md)）。
-
----
-
-## 2. 可行性结论（已实测）
-
-| 项目 | 结论 | 证据 |
-|---|---|---|
-| 教务系统可访问 | ✅ | `jwxt.ahstu.edu.cn/eams/*` 在线；`login.action` 302 → `sfzt.ahstu.edu.cn/sso/login` |
-| 登录方式 | ✅ 可行，但**必须人工过滑块** | 新版身份中台（山西集创 ob-api）在账号密码提交前强制"行为认证"（滑块拼图），服务端返回 `{"code":228,"msg":"未正确进行行为认证"}`。滑块校验接口 `/ob-api/auth/tcaptcha/check` 另有 wasm 轨迹检测 |
-| 于是采用 | ✅ **应用内 WebView 登录** | 让学校网页自己完成滑块 → 用户在真实网页里登录是唯一既合规又稳妥的路径；应用只读取登录后的课表页 |
-| 课表数据格式 | ✅ 已知且已适配 | EAMS 课表脚本：`var teachers=[...]` + `index =N*unitCount+M` + `new TaskActivity(...,"课程名","教室","周次位串",...)`。参考开源项目 [XFY9326/Schedule](https://github.com/XFY9326/Schedule) 中安徽科技学院的适配器 |
-| 课表页入口 | ✅ 两步 GET | `courseTableForStd.action`（取 `ids` 与 `semester.id`）→ `courseTableForStd!courseTable.action?setting.kind=std&ignoreHead=1&semester.id=..&ids=..` |
-| 离线能力 | ✅ | 课表 / 学期设置存本地；会话 Cookie 用 Android Keystore（AES-256-GCM）加密存储 |
-
-> 未做的事：没有暴力解滑块、没有伪造轨迹、没有绕过任何认证，也没有对学校站点做任何高频或并发请求。开发期对该站的访问都是**单发、串行、模拟正常浏览器**。
-
----
-
-## 3. 界面与交互
-
-### 3.1 页面结构
-
-只有两个 Tab：**课表**与**设置**（`app/state/StateStore.kt` 的 `enum class Tab`）。
+## 目录结构
 
 ```
-┌───────────────────────────────┐
-│  课表            回到本周  刷新  │  ← ui/schedule/WeekStrip.kt: ExpandedHeader
-│        ‹  第 13 周  ›          │  ← WeekSwitcher（仅 ‹ › 步进）
-│        11月23日 – 11月29日      │
-├───────────────────────────────┤
-│  一  二  三  四  五  六  日     │  ← ui/schedule/ScheduleGrid.kt: DayHeaderRow（固定）
-├───────────────────────────────┤
-│  ①②③ 课程块…                  │  ← ScheduleGrid（可纵向滚动）
-├───────────────────────────────┤
-│      课表       设置           │  ← ui/shell/BottomBar.kt
-└───────────────────────────────┘
+work3/
+├── README.md                      本文件：工作区导航与约定
+├── .gitignore                     主仓库忽略规则
+├── .workbuddy/memory/             会话工作日志（按日期）
+├── reports/                       质量评审与优化实施报告（过程文档）
+├── deliverables/                  对外交付物（唯一可信来源）
+│   ├── ChronoTable-<版本>-release-<sha>.apk   当前可发布包
+│   ├── SHA256SUMS.txt             所有包的 SHA-256 校验清单（ct.sh sums 生成）
+│   ├── server/                    服务器端部署包
+│   └── deprecated/                已废弃包 + README（禁止分发）
+├── probe/                         教务系统抓包/逆向探针数据（含敏感信息，不入库）
+└── .agents/worktrees/
+    └── ahstu-course-app/          ★ Android 源码工程（分支 ahstu-course-app）
+        ├── app/                   主模块源码与测试
+        ├── docs/                  ENGINEERING（工程手册）/ ARCHITECTURE / CHANGELOG / eams-format
+        ├── deploy/                服务端脚本与部署包源（APK 副本不入库）
+        ├── .github/workflows/     CI：工程文件完整性 + 无密钥泄漏 + 单测 + lint
+        ├── gradle/ gradlew*       Gradle wrapper（入库）
+        ├── tools/                 构建与发布工具
+        │   ├── ct.sh              ★ 统一入口（build/test/release/push/sums/strict）
+        │   ├── verify-release.sh  产物校验（发布前必跑，跨平台）
+        │   ├── push-update.py     清单生成 + RSA 签名 + 上传 + 回读校验
+        │   ├── proguard-dictionary.txt  混淆字典（构建必需，必须入库）
+        │   ├── _archive/obsolete/ 已废弃脚本（publish-update.sh 等，供追溯）
+        │   ├── sdk/ gradle/       本地工具链（数 GB，不入库）
+        │   ├── keystore/          签名库（不入库）
+        │   └── ref/ _aar/ domtest/ frames/ 工程参考资料（不入库）
+        └── local.properties       本机私有配置（不入库）
 ```
 
-### 3.2 交互规则（都有代码依据）
+## 核心约定
 
-- **换周只有两个入口**：点 `‹` `›` 逐周步进，或点「回到本周」取消手动选周。
-  课表区没有横滑换周手势（`ScheduleGrid` 不拦截任何指针事件）。
-- **纵向滚动**：可视区放得下时按节数等分铺满；放不下（矮屏 / 横屏 / 分屏 / 大字号 / 节数 > 12）
-  就退回最小行高 `GridMetrics.rowHeight` 并启用 `verticalScroll`。
-  见 `ScheduleGrid.kt` 的 `BoxWithConstraints` 分支。
-- **课程块**：按下缩放走 `graphicsLayer`（不重排文字，按下不跳字）；先滑再松手不会误开详情
-  （`ui/design/Interaction.kt` 的 `tapGesture` 按位移判定）。
-- **课程详情**：从底部滑入的档案卡，向下拖或点遮罩关闭，拖动时遮罩透明度跟手变化。
-- **底部标签栏**：选中块是一枚会滑动的胶囊，切换 Tab 时滑过去而不是硬切。
+1. **源码唯一可信位置**是 `.agents/worktrees/ahstu-course-app`，分支 `ahstu-course-app`。主仓库 `master` 只作容器与文档，不直接放源码。
+2. **交付物唯一可信位置**是 `deliverables/`。只放通过 `tools/verify-release.*` 校验的包，文件名带版本与 commit 短 sha。发版前执行 `sha256sum -c SHA256SUMS.txt`。
+3. **`reports/` 是过程文档**，记录评审与优化的决策依据；**`docs/CHANGELOG.md` 是用户可见变更的权威记录**。两者职责不同，不要混写。
+4. **敏感数据隔离**：`probe/`（抓包、Cookie、令牌）与 `local.properties`（签名口令）绝不入库，已被 `.gitignore` 覆盖。
+5. **`tools/_archive/` 是冷归档**：历史调试产物只进不出，不参与构建，不入库。需要时可按文件类型（scripts/screenshots/logs/data）检索。
+6. **不做 git 推送**：所有改动均为本地操作。若需同步远端，由用户显式决定并执行。
 
-### 3.3 深色模式
+## 构建与验证
 
-跟随系统（`isSystemInDarkTheme()`）。整套颜色由 `ui/design/AppColor.kt` 的
-`ChronoColors` 提供浅色 / 深色两套，课程配色也有两套（深色下不会出现"浅底深字放黑底上发光"）。
-`res/values-night/` 负责窗口底色与状态栏图标。
-
-### 3.4 动效
-
-全部参数集中在 `ui/design/Interaction.kt` 的 `Motion`：
-
-| 名称 | 时长 | 用途 |
-|---|---|---|
-| `pressSpec` | 130ms | 按压下沉 / 抬起 |
-| `SWAP_IN_MS` / `SWAP_OUT_MS` | 240 / 150ms | 换周内容切换 |
-| `pageIn` / `pageOut` | 260 / 180ms | Tab 切换 |
-
-全部落在 **120–280ms** 区间；**禁止在调用点内联 `tween(120)` 这类魔数**。
-
----
-
-## 4. 代码结构
-
-```
-app/src/main/java/dev/chronotable/
-├── ChronoTableApp.kt         # Application：安装 CrashGuard
-├── MainActivity.kt           # 唯一的 Activity，挂 AppChrome（深色模式）
-├── CrashGuard.kt             # 全局未捕获异常落盘（filesDir/logs/crash-*.txt）
-├── app/                      「后端」编排层
-│   ├── AppViewModel.kt       # 只做转发
-│   ├── Connectivity.kt       # 无网预检
-│   ├── state/StateStore.kt   # 唯一持有 UiState（+ ScheduleView 缓存 + Clock）
-│   └── login/                # LoginUseCase / TimetableImportUseCase
-├── core/                     纯 Kotlin，可单测，不依赖 Compose
-│   ├── async/Concurrency.kt  # ★ 线程纪律：调度器、按 key 串行、单飞去重
-│   ├── domain/               # ★ ScheduleDomain：第几周/每天几节/同格合并/开学日期来源
-│   ├── model/                # Course / Timetable（自带按周索引）/ BellSlot
-│   ├── net/                  # SchoolHttp / TimetableFetcher / WebCookies
-│   ├── parse/                # AHSTU 脚本、通用 EAMS、网页表格
-│   ├── store/                # Repo：异步落盘、按文件串行；TimetableCodec 带版本号
-│   └── WeekMath.kt           # 周次数学、当前节次、课程文案
-├── data/KeystoreCrypto.kt    # Keystore AES-GCM 会话加密
-└── ui/                       「前端」只画和接手势
-    ├── design/               # 颜色（含深色）/ 字号 / 间距 / 动效 / 通用组件
-    ├── schedule/             # 周次选择条、课程网格、页面骨架
-    ├── shell/                # 页面外壳、底部栏、课程详情浮层、错误边界
-    ├── login/                # 学号密码表单 + 内嵌 WebView + SchoolWebSecurity
-    └── screens/              # 课表 / 设置 / 欢迎
-```
-
-### 4.1 解析规则要点（都在单元测试里覆盖）
-
-- 优先级 1 是**网页表格**（`core/parse/HtmlTableParser.kt`），与用户肉眼看到的一致；
-  优先级 2 才是脚本通道（`core/parse/AhstuParser.kt`）。
-- 课程名取法与周次取法见 `HtmlTableParser.extractName` / `parseWeeks`（注释里写了为什么这么写）。
-- 相邻小节的合并条件：**星期 + 课程名 + 教师 + 地点 + 周次全部相同**才合并。
-
-### 4.2 并发契约
-
-- 所有 IO 走 `AppDispatchers.io`，不另起线程池；
-- 三个文件各一把 `KeyedLock`，同文件写串行、不同文件互不阻塞；
-- 抓取用 `TimetableImportUseCase` 的序号 + Job 判活，旧结果不会覆盖新结果。
-
-详细分层与并发契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
----
-
-## 5. 构建与发布
-
-工具链：JDK 25 + Gradle 9.9.2（**已提交 wrapper**）+ AGP 9.5.2 + Kotlin 2.4.21 Compose 插件 + compileSdk 37.1。
-
-### 5.1 首次准备
+**所有操作走统一入口 `tools/ct.sh`**，不要手敲 gradle 命令：
 
 ```bash
-cp local.properties.sample local.properties   # 再按需改 sdk.dir 与签名口令
+cd .agents/worktrees/ahstu-course-app
+
+./tools/ct.sh status        # 当前版本 + 交付物 + 服务器在线清单
+./tools/ct.sh test          # 只跑单测
+./tools/ct.sh build         # 单测 + lint + release + 产物校验
+./tools/ct.sh release       # 完整发版（构建→校验→拷交付→推送）
+./tools/ct.sh sums          # 重新生成 SHA256SUMS.txt 并自检
 ```
 
-`local.properties` 不入库；CI / 干净机器用同名环境变量替代（见样例文件注释）。
+签名口令通过环境变量 `CHRONOTABLE_STORE_*` 提供，缺失时 release 构建会明确失败（设计如此，防止静默产出 unsigned 包）。`ct.sh` 会自动从 `gradle-opt.ps1` 读取。
 
-### 5.2 常用命令
+**详细的工程规范、发版流程、故障排查手册见 [`docs/ENGINEERING.md`](.agents/worktrees/ahstu-course-app/docs/ENGINEERING.md)** —— 包括「登录白屏先查端口」「检查更新 403 先查 strict」「推送 TLS 超时先重启服务」等真实踩坑记录。
 
-```bash
-./gradlew :app:testDebugUnitTest     # 单元测试
-./gradlew :app:lintDebug             # 静态检查（abortOnError = true，报错即失败）
-./gradlew :app:assembleDebug         # 调试包
-./gradlew :app:assembleRelease       # 正式包（需要签名口令）
-```
+## 当前状态
 
-Windows 上如果中文日志乱码，用仓库里的 `gradle-opt.ps1` 包装一层：
-
-```powershell
-.\gradle-opt.ps1 :app:testDebugUnitTest
-```
-
-### 5.3 签名
-
-口令**不在源码里**。release 构建从下列位置读取（都没有会明确失败，不会静默用调试签名）：
-
-| 变量 | 含义 |
-|---|---|
-| `CHRONOTABLE_STORE_FILE` | 签名库路径，默认 `tools/keystore/chronotable.jks` |
-| `CHRONOTABLE_STORE_PASSWORD` | 签名库口令 |
-| `CHRONOTABLE_KEY_ALIAS` | 密钥别名，默认 `chronotable` |
-| `CHRONOTABLE_KEY_PASSWORD` | 密钥口令 |
-
-### 5.4 发布前必跑产物校验
-
-```bash
-./tools/verify-release.sh app/build/outputs/apk/release/app-release.apk
-# Windows：
-.\tools\verify-release.ps1 app\build\outputs\apk\release\app-release.apk
-```
-
-它会逐项检查：应用名是中文、`mipmap` 入口 ≥ 3、ABI 只含 ARM、`allowBackup`/`usesCleartextTraffic`
-为 false、正式包中没有 `DebugReceiver`、签名有效。**任何一项不过就拒绝发布。**
-
-`deliverables/` 只放通过了这个校验脚本的包，文件名带 commit 短 sha；
-每个包的 SHA-256 记录在 `deliverables/SHA256SUMS.txt`。
-
----
-
-## 6. 已知限制
-
-1. **必须人工登录一次**：滑块验证由学校服务端 wasm 检测，应用不尝试自动过。登录态失效（约数周）后需要再登录一次。
-2. **学校站点证书**：默认拒绝所有 TLS 错误；只有"学校域名 + 证书链不完整（`SSL_UNTRUSTED`）"
-   这一种情况会放行并提示，其余（域名不匹配 / 过期 / 设备时间错误）一律中断加载。
-   见 `ui/login/SchoolWebSecurity.kt`。
-3. 如果学校把登录入口换成新域名或再次改版，WebView 里点「返回」+「重新登录」仍可用，
-   但解析器可能需要更新——三条通道（网页表格 / AHSTU 脚本 / 通用 EAMS）是分层设计，改一处即可。
-4. 课表页抓取使用移动端 UA（与系统 WebView 一致）。
-5. 开学日期：优先用教务系统给的；没有时可在「设置 → 开学第一周」手动校准。
-   **手动值只在当前学期有效**，换学期后自动失效并提示（`ScheduleDomain.resolveFirstMonday`）。
-6. 时区固定为 `Asia/Shanghai`（`app/state/StateStore.kt` 的 `SCHOOL_ZONE`），不跟随设备时区。
+- 最新版本：**1.4.4**（versionCode 22），产物 `deliverables/ChronoTable-1.4.4-release-0a7080a.apk`；配套服务器重建包 `deliverables/server/chronotable-server-deploy.zip`（纯公开内容：脚本 / 公钥证书 / 清单与签名 / APK，**不含任何私钥或访问密钥**）。按约定只交付 APK，未发邮件。服务器清单已自动推送到 1.4.4。
+- 已修复：WebView 未 loadUrl 白屏、CAS 登录检测矛盾、自动填表选择器、导入成功后卡在完成页。
+- 已新增：凭据加密记忆（默认开启，独立 Keystore 密钥）、刷新会话优先静默更新、考试模块（三格导航 + 手工录入 + 文本粘贴导入）、教务导入与考试刷新（蓝/淡黄发光点标注来源）。
+- 1.2.1：教务考试抓取改为「入口页取批次 → 数据页取考试」两步法，自动优先选「期末」，遍历全部表格，界面可切换批次并显示抓取诊断。
+- 1.2.2：移除会导致 HTTP 500 的虚构批次选项（URL 始终带必需的 `examBatch.id`）；考试列表精简为科目+时间、点整行从底部弹出完整详情；修复课表课程块需二次点击；无具体时刻的考试不再显示 `00:00`。
+- 1.2.3：抽出共用 `AppBottomSheet`，课程/考试详情复用同一套弹簧动画与渐变遮罩；详情「日期+时间」合并为一行「考试时间」；校区显示名改为「龙湖/凤阳」。
+- 1.2.4：三个页面标题统一 28sp；校区分段改为与底部栏同款滑动胶囊；考试页去掉所有调试性说明文字（失败改走 Toast）；修通了从未被收集的 Toast 事件通道。
+- 1.2.5：修复「考试安排」列时间整列漏读（真机表头不带「时间」二字）+ 全角波浪号归一化 + 未标注列兜底扫描；粘贴导入区间残片；刷新补时间时保持记录 id。装好后点一次「刷新」即可补全已存考试的时间。
+- 1.2.6：课程 / 考试卡片改为与底部导航同款的并发响应——状态即时、动画追赶并可中途重定向、进场与退出期间输入穿透到下层；切 Tab 与卡片离场并发；动画规格不变。
+- 1.2.7：修复「进场动画期间点空白不能取消」——移除 `settled` 门控，遮罩从第一帧起即可瞬间取消，动画从当前位移重定向滑回；保留退出期间输入穿透，按要求不提供进场期间连续切换卡片。
+- 1.3.0：设置页内置应用内更新（HTTPS 清单 → 校验 SHA-256 与签名 → 下载 → 覆盖安装；AK 零进包，独立网络客户端不复用教务 Cookie）；发布脚本 `tools/publish-update.sh`；设置页说明小字全部删除、版本改为动态读取。
+- 1.3.1：**不用买域名也能用内置更新**。服务器只有公网 IP 时用「自签证书 + App 内置信任」保持全程 HTTPS；默认更新源预置、装好即可用；服务器端已改为 Python HTTPS + systemd（该机没装 Nginx）。
+- 1.4.0：**自动推送 + 更新源私密 + 按攻击报告加固**。`tools/push-update.py` 一条命令（或 `--watch` 常驻）自动完成清单生成、离线 RSA 签名、HTTPS 授权上传与回读校验，全程零 AK；设置页不再显示/编辑更新源，检查到新版本自动下载安装；清单先验签再解析，端点编码注入、dex 无明文 URL；修 P0-1/P0-2/P0-3（SSL 无条件放行、登录页子串判据、凭据长度旁路）与 P1（签名信任根、R8 字典、v3 签名、启动签名自检）。新增 9 条安全用例，全套 188 单测通过。
+- 1.4.1：**回退 1.4.0 中拦死教务登录的两处加固**。校域白名单内放行所有 TLS 错误（非校域伪装域名仍拒绝），撤掉凭据密钥的 `setUnlockedDeviceRequired` / 生物特征失效限制并加入覆盖安装时的无损密钥轮换；JS 注入的 host 二次校验改为校域后缀匹配、允许 SSO 回跳 http。清单 RSA 验签、端点编码注入、五重下载校验、R8、v2+v3、签名自检等全部更新/反逆向加固保留。新增 1 条真跑回归用例，全套 189 单测通过。
+- 1.4.2：**登录模块彻底放行**（用户明确要求）。清空登录 WebView 的全部校验：TLS 错误无条件 `proceed()`，删除 `SchoolHosts` 白名单、跳转拦截、登录页 URL 判据、注入 JS 的 host/协议二次校验与「只填一次」门控，关闭 Safe Browsing；每个页面加载完都尝试自动填充。凭据加密、密钥轮换与更新链路全部加固保留。**代价**：登录页不再做任何来源校验，中间人可伪造页面读取自动填入的账号密码（用户主动接受）。
+- 1.4.3：**修复登录白屏的真正根因**。1.4.0 的安全加固把明文 HTTP 全局禁掉（`usesCleartextTraffic=false` + `cleartextTrafficPermitted=false`），而本校 SSO / 教务系统实际是 `http://`，WebView 请求被系统网络策略静默丢弃——表现是「进度条停 10%、整页纯白、没有失败页」，所以前几轮放宽 SSL 校验全都无效。现仅对 `ahstu.edu.cn` 子域放行明文，`base-config` 仍全面禁止，更新链路仍强制 HTTPS；WebView 混合内容改为 `ALWAYS_ALLOW`。
+- 1.4.4：**登录页增加 TCP 可达性预检**（`core/net/SchoolReachability`）。真机根因确认：学校教务系统 `jwxt` / `sfzt` / `sso` / `www` 的 443 端口全部不可达（校园网 + 移动流量都失败），而 WebView 在 TCP 握手阶段会同时丢失 `onPageStarted` 与 `onReceivedError`，表现为纯白无提示。现在打开网页前先用 5 秒 TCP 探测，连不上直接显示「连不上学校服务器」并说明是学校侧问题；看门狗超时也从 25s 收紧到 12s。
+- 发布密钥位于**项目外** `~/.chronotable/`（`update-rsa.key` / `update-rsa.pub` / `access.secret`），均不入库、不进 APK、不进部署包。
+- 待真机验证：**学校教务系统恢复后能否正常登录导入**、CAS 回跳形态、SPA 输入框定位、滑块后会话采集、凭据记忆与锁屏静默刷新、底部详情卡片与课表单击交互、教务考试页真实 HTML 的解析结果。
+- 相关方案：`reports/教务导入与考试刷新-实现方案.md`（已实施）。
